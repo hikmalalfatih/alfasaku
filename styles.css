@@ -241,6 +241,9 @@ img { max-width: 100%; display: block; }
   border: 1px solid var(--line-strong); border-radius: 36px; padding: 14px;
   background: #fff; box-shadow: var(--shadow); max-width: 340px; margin: 0 auto;
 }
+/* Mobile: hero menumpuk vertikal — beri jarak aman di atas mockup supaya
+   animasi melayang (floatY naik 8px) tidak menutupi baris terakhir teks kecil di atasnya. */
+@media (max-width: 759px) { .phone-mock { margin-top: 32px; } }
 .phone-mock .screen { background: var(--bg-soft); border-radius: 26px; padding: 18px; min-height: 380px; }
 .landing-footer { border-top: 1px solid var(--line); padding: 26px 0 40px; color: var(--muted); font-size: 13px; }
 
