@@ -1,0 +1,17 @@
+/* ============================================================
+   ALFAKU — konfigurasi
+   NAMA APLIKASI HANYA DI SINI (satu konstanta APP_NAME).
+   Ganti nama = edit satu baris ini (+ nama di manifest.webmanifest
+   dan <title> di index.html / app/index.html, karena file statis itu
+   tidak bisa membaca konstanta JS).
+   ============================================================ */
+window.ALFA_CONFIG = {
+  // Nama aplikasi (nama kerja sementara, netral, tanpa nama pribadi).
+  APP_NAME: 'AlfaSaku',
+
+  // Google Client ID untuk Sync Gmail — isi setelah mengikuti GOOGLE-SETUP.md.
+  // Contoh: '123456789012-abcdefghijklmnopqrstuvwxyz123456.apps.googleusercontent.com'
+  // Aplikasi jalan penuh tanpa Client ID (bagian Gmail hanya menampilkan
+  // status setup, bukan error).
+  GOOGLE_CLIENT_ID: ''
+};

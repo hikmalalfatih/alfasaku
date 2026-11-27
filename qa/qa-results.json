@@ -1,0 +1,202 @@
+[
+  {
+    "test": "no console/page errors",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "no failed requests",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "manifest name AlfaSaku",
+    "ok": true,
+    "detail": "AlfaSaku"
+  },
+  {
+    "test": "manifest display standalone",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "manifest shortcuts=3",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "manifest share_target POST",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "manifest icons 192/512/maskable",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "service worker registered",
+    "ok": true,
+    "detail": "http://localhost:8000/alfasaku/"
+  },
+  {
+    "test": "service worker active",
+    "ok": true,
+    "detail": "activated"
+  },
+  {
+    "test": "landing hero kalimat hasil (kata sendiri)",
+    "ok": true,
+    "detail": "Kamu bayar. AlfaSaku yang mencatat."
+  },
+  {
+    "test": "CTA Mulai gratis ke /app",
+    "ok": true,
+    "detail": "app/"
+  },
+  {
+    "test": "landing seksi #fitur ada",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "landing seksi #privasi ada",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "landing seksi #harga ada",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "landing menu header ada",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "/app memuat aplikasi",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "title pakai APP_NAME",
+    "ok": true,
+    "detail": "AlfaSaku — Catat uangmu. Gratis selamanya."
+  },
+  {
+    "test": "gmail tanpa Client ID tampil status (bukan error)",
+    "ok": true,
+    "detail": "Gmail belum diatur\nUntuk catat otomatis dari email pembayaran, isi Client ID dulu. Aplikasi tetap jalan penuh tanpa ini."
+  },
+  {
+    "test": "tombol sync disabled tanpa Client ID",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "tambah transaksi 25rb tampil di dashboard",
+    "ok": true,
+    "detail": "Rp 25.000"
+  },
+  {
+    "test": "transaksi tersimpan di IndexedDB",
+    "ok": true,
+    "detail": 1
+  },
+  {
+    "test": "foto struk tersimpan di IndexedDB",
+    "ok": true,
+    "detail": 70
+  },
+  {
+    "test": "anggaran tersimpan 3jt",
+    "ok": true,
+    "detail": "Rp 3.000.000"
+  },
+  {
+    "test": "sisa aman per hari tampil",
+    "ok": true,
+    "detail": "Anggaran November 2026\nRp 3.000.000\n3% terpakai\nSisa aman per hari\nRp 725.750 / hari\nSisa anggaran\nRp 2.903.000"
+  },
+  {
+    "test": "grafik harian tergambar (bars = hari dlm bulan)",
+    "ok": true,
+    "detail": 30
+  },
+  {
+    "test": "ketuk hari tampilkan detail",
+    "ok": true,
+    "detail": "27 November 2026\nTutup\nKeluar Rp 47.000\nMasuk +Rp 8.500.000\n🍜\nNasi goreng QA\nMakan & Minum · Tunai · 2026-11-27\n−Rp 22.0"
+  },
+  {
+    "test": "grafik per kategori tampil",
+    "ok": true,
+    "detail": "🛵 Transportasi\nRp 50 rb\n☕ Kopi\nRp 25 rb\n🍜 Makan & Minum\nRp 22 rb"
+  },
+  {
+    "test": "cari transaksi bekerja",
+    "ok": true,
+    "detail": "☕\nKopi Senja QA\nKopi · Tunai · 2026-11-27\n−Rp 25.000"
+  },
+  {
+    "test": "sheet edit transaksi terbuka",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "struk tampil di sheet edit",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "test": "export CSV keluar + berisi transaksi",
+    "ok": true,
+    "detail": "\"tanggal\",\"tipe\",\"kategori\",\"dompet\",\"nominal\",\"catatan\" | \"2026-11-26\",\"out\",\"Transportasi\",\"GoPay\",\"50000\",\"Ojek QA\" | \"20"
+  },
+  {
+    "test": "impor CSV menambah transaksi",
+    "ok": true,
+    "detail": 1
+  },
+  {
+    "test": "badge draft muncul",
+    "ok": true,
+    "detail": " (1)"
+  },
+  {
+    "test": "draft tampil di tab Draft",
+    "ok": true,
+    "detail": "Draft QA\ngmail\n2026-11-27 · test\nRp 30.000\nPerbaiki\nSimpan\nBuang"
+  },
+  {
+    "test": "share SW: POST /share redirect ke /app/ (303 diikuti)",
+    "ok": true,
+    "detail": "{\"status\": 200, \"url\": \"http://localhost:8000/alfasaku/app/\"}"
+  },
+  {
+    "test": "share SW: draft dari share tersimpan",
+    "ok": true,
+    "detail": 1
+  },
+  {
+    "test": "share SW: file struk tersimpan sebagai receipt",
+    "ok": true,
+    "detail": 14
+  },
+  {
+    "test": "share SW: struk ikut pindah ke transaksi saat draft dikonfirmasi",
+    "ok": true,
+    "detail": 14
+  },
+  {
+    "test": "parser BCA ekstrak nominal+merchant",
+    "ok": true,
+    "detail": "{\"amount\": 25000, \"merchant\": \"KOPI SENJA\", \"wallet\": \"BCA\", \"conf\": 1}"
+  },
+  {
+    "test": "mobile: tanpa page/console error",
+    "ok": true,
+    "detail": ""
+  }
+]

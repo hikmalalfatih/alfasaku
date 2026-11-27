@@ -1,0 +1,880 @@
+/* ============================================================
+   DOMPET MALEY — logika aplikasi (vanilla JS, tanpa framework)
+   ============================================================ */
+(function () {
+  'use strict';
+
+  /* ---------- nama aplikasi (satu sumber: config.js) ---------- */
+  function appName() {
+    return (window.ALFA_CONFIG && window.ALFA_CONFIG.APP_NAME) || 'AlfaSaku';
+  }
+  function appSlug() {
+    return appName().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'alfasaku';
+  }
+  function applyAppName() {
+    document.title = appName() + ' — Catat uangmu. Gratis selamanya.';
+    $all('[data-app-name]').forEach(function (el) { el.textContent = appName(); });
+  }
+
+  /* ---------- util ---------- */
+  function $(s, el) { return (el || document).querySelector(s); }
+  function $all(s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); }
+  function fmtRp(n) {
+    n = Math.round(n || 0);
+    return 'Rp ' + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+  function fmtShort(n) {
+    if (n >= 1e9) return 'Rp ' + (n / 1e9).toFixed(1).replace('.', ',') + ' M';
+    if (n >= 1e6) return 'Rp ' + (n / 1e6).toFixed(1).replace('.', ',') + ' jt';
+    if (n >= 1e3) return 'Rp ' + Math.round(n / 1e3) + ' rb';
+    return fmtRp(n);
+  }
+  function monthKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  function todayKey() { var d = new Date(); return d.toISOString().slice(0, 10); }
+  function daysInMonth(y, m) { return new Date(y, m + 1, 0).getDate(); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function toast(msg) {
+    var t = $('#toast');
+    t.textContent = msg;
+    t.classList.add('on');
+    clearTimeout(t._h);
+    t._h = setTimeout(function () { t.classList.remove('on'); }, 2600);
+  }
+
+  /* ---------- gerak: hormati prefers-reduced-motion ---------- */
+  var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /* Transisi angka dashboard (count-up halus, bukan ganti mendadak). */
+  function animateNumber(el, to, fmt) {
+    if (!el) return;
+    if (reducedMotion) { el.textContent = fmt(to); el._val = to; return; }
+    var from = (typeof el._val === 'number') ? el._val : 0;
+    if (el._raf) cancelAnimationFrame(el._raf);
+    if (from === to) { el.textContent = fmt(to); el._val = to; return; }
+    var start = null, dur = 500;
+    (function tick(now) {
+      if (!start) start = now;
+      var p = Math.min((now - start) / dur, 1);
+      var e = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmt(Math.round(from + (to - from) * e));
+      if (p < 1) el._raf = requestAnimationFrame(tick);
+      else el._val = to;
+    })(performance.now());
+  }
+  var chartAnim = { raf: 0 };
+
+  var state = {
+    view: 'dashboard',
+    month: monthKey(new Date()),
+    selectedDay: null,
+    addType: 'out',
+    addCat: null,
+    addWallet: null,
+    txFilter: '',
+    txType: 'all',
+    cats: [],
+    wallets: [],
+    txs: []
+  };
+
+  /* ---------- init ---------- */
+  document.addEventListener('DOMContentLoaded', function () {
+    applyAppName();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('../sw.js').catch(function () { /* offline tetap jalan */ });
+      /* Struk masuk lewat share_target: SW memberitahu app yang sedang terbuka. */
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        if (e.data && e.data.type === 'alfasaku-share') {
+          loadAll().then(function () {
+            renderAll();
+            toast((e.data.count || 1) + ' struk masuk Draft.');
+          });
+        }
+      });
+    }
+    AlfaDB.ready().then(loadAll).then(function () {
+      bindNav();
+      bindAdd();
+      bindTx();
+      bindBudget();
+      bindSettings();
+      bindDrafts();
+      route();
+      showView('dashboard');
+      renderAll();
+    }).catch(function (e) {
+      document.body.innerHTML = '<div style="padding:40px 20px;font-family:sans-serif"><h1>' + esc(appName()) + '</h1><p>Browser ini tidak mendukung IndexedDB. Coba Chrome atau Safari terbaru.</p><p style="color:#666">' + esc(e && e.message || e) + '</p></div>';
+    });
+  });
+
+  function loadAll() {
+    return Promise.all([
+      AlfaDB.allCats().then(function (c) { state.cats = c; }),
+      AlfaDB.allWallets().then(function (w) { state.wallets = w; }),
+      AlfaDB.allTx().then(function (t) { state.txs = t; })
+    ]);
+  }
+
+  function route() {
+    // dukung #add, #drafts, #budget dari shortcut / share_target
+    var h = location.hash.replace('#', '');
+    if (h === 'add') showView('add');
+    else if (h === 'drafts') { showView('tx'); switchTxTab('drafts'); }
+    else if (h === 'budget') showView('budget');
+    window.addEventListener('hashchange', route);
+  }
+
+  function showView(name) {
+    state.view = name;
+    $all('.view').forEach(function (v) { v.classList.toggle('on', v.id === 'view-' + name); });
+    $all('.bottomnav button[data-view]').forEach(function (b) { b.classList.toggle('on', b.dataset.view === name); });
+    window.scrollTo(0, 0);
+    if (name === 'dashboard') renderDashboard();
+    if (name === 'tx') { renderTxList(); setTimeout(function () { state._flashTx = null; }, 900); }
+    if (name === 'budget') renderBudget();
+    if (name === 'settings') renderSettings();
+  }
+
+  function bindNav() {
+    $all('.bottomnav button[data-view]').forEach(function (b) {
+      b.addEventListener('click', function () { showView(b.dataset.view); });
+    });
+    $('#fab-add').addEventListener('click', function () { showView('add'); });
+    $all('[data-goto]').forEach(function (el) {
+      el.addEventListener('click', function () { showView(el.dataset.goto); });
+    });
+  }
+
+  function renderAll() {
+    renderDashboard();
+    renderTxList();
+    renderBudget();
+    renderSettings();
+    updateDraftBadge();
+  }
+
+  function monthTx(month) {
+    return state.txs.filter(function (t) { return (t.date || '').slice(0, 7) === month; });
+  }
+  function sumBy(list, type) {
+    return list.filter(function (t) { return t.type === type; })
+      .reduce(function (a, t) { return a + (Number(t.amount) || 0); }, 0);
+  }
+  function catOf(id) {
+    var c = state.cats.find(function (x) { return x.id === id; });
+    return c || { id: id, name: id, icon: '📦', type: 'out' };
+  }
+  function walletOf(id) {
+    var w = state.wallets.find(function (x) { return x.id === id; });
+    return w || { id: id, name: id };
+  }
+
+  /* ---------- dashboard ---------- */
+  function renderDashboard() {
+    var now = new Date();
+    var m = state.month;
+    var y = parseInt(m.slice(0, 4), 10), mo = parseInt(m.slice(5, 7), 10) - 1;
+    var prev = monthKey(new Date(y, mo - 1, 1));
+    var list = monthTx(m), prevList = monthTx(prev);
+    var out = sumBy(list, 'out'), inn = sumBy(list, 'in');
+    var outPrev = sumBy(prevList, 'out');
+
+    $('#dash-month').textContent = monthName(m);
+    animateNumber($('#dash-out'), out, fmtRp);
+    animateNumber($('#dash-in'), inn, function (v) { return '+' + fmtRp(v); });
+    var diff = out - outPrev;
+    var diffEl = $('#dash-diff');
+    if (outPrev === 0 && out === 0) { diffEl.textContent = 'Belum ada pengeluaran bulan ini.'; }
+    else if (outPrev === 0) { diffEl.textContent = 'Bulan lalu ' + fmtRp(0) + ' — ini pengeluaran pertama yang tercatat.'; }
+    else if (diff > 0) { diffEl.textContent = 'Lebih banyak ' + fmtRp(diff) + ' dibanding bulan lalu (' + fmtRp(outPrev) + ').'; }
+    else if (diff < 0) { diffEl.textContent = 'Lebih hemat ' + fmtRp(-diff) + ' dibanding bulan lalu (' + fmtRp(outPrev) + ').'; }
+    else { diffEl.textContent = 'Sama persis dengan bulan lalu (' + fmtRp(outPrev) + ').'; }
+
+    // anggaran + sisa aman per hari
+    AlfaDB.getBudget(m).then(function (b) {
+      var box = $('#dash-budget');
+      if (!b || !b.amount) {
+        box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Belum ada anggaran bulan ini.</div>' +
+          '<button class="btn btn-ghost btn-sm" data-goto="budget">Pasang anggaran</button>';
+        bindGoto(box);
+        return;
+      }
+      var dim = daysInMonth(y, mo);
+      var today = now.getDate();
+      var isCurrent = m === monthKey(now);
+      var daysLeft = isCurrent ? Math.max(dim - today + 1, 1) : 1;
+      var remain = b.amount - out;
+      var perDay = Math.max(Math.floor(remain / daysLeft), 0);
+      var pct = Math.min(Math.round(out / b.amount * 100), 100);
+      box.innerHTML =
+        '<div class="row"><div><div class="small muted">Anggaran ' + monthName(m) + '</div>' +
+        '<div style="font-weight:800;font-size:19px;letter-spacing:-0.02em">' + fmtRp(b.amount) + '</div></div>' +
+        '<span class="badge">' + pct + '% terpakai</span></div>' +
+        '<div class="bar-track" style="margin:12px 0 10px"><div class="bar-fill" style="width:' + pct + '%"></div></div>' +
+        '<div class="row"><div><div class="small muted">Sisa aman per hari</div>' +
+        '<div style="font-weight:800;font-size:22px;letter-spacing:-0.02em">' + fmtRp(perDay) + ' / hari</div></div>' +
+        '<div style="text-align:right"><div class="small muted">Sisa anggaran</div>' +
+        '<div style="font-weight:800">' + fmtRp(remain) + '</div></div></div>' +
+        (remain < 0 ? '<div class="small" style="margin-top:8px;font-weight:700">Anggaran terlampaui ' + fmtRp(-remain) + '.</div>' : '');
+      var bfill = box.querySelector('.bar-fill');
+      if (bfill) {
+        var bw = bfill.style.width;
+        bfill.style.width = '0%';
+        requestAnimationFrame(function () { requestAnimationFrame(function () { bfill.style.width = bw; }); });
+      }
+    });
+
+    drawDailyChart(list, y, mo);
+    renderCatBars(list);
+    renderDayDetail();
+  }
+
+  function bindGoto(scope) {
+    $all('[data-goto]', scope).forEach(function (el) {
+      el.addEventListener('click', function () { showView(el.dataset.goto); });
+    });
+  }
+
+  function monthName(m) {
+    var months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    return months[parseInt(m.slice(5, 7), 10) - 1] + ' ' + m.slice(0, 4);
+  }
+
+  function drawDailyChart(list, y, mo) {
+    var cv = $('#chart-daily');
+    if (!cv) return;
+    var dim = daysInMonth(y, mo);
+    var perDay = new Array(dim + 1).fill(0);
+    list.forEach(function (t) {
+      if (t.type === 'out') {
+        var d = parseInt((t.date || '').slice(8, 10), 10);
+        if (d >= 1 && d <= dim) perDay[d] += Number(t.amount) || 0;
+      }
+    });
+    var max = Math.max.apply(null, perDay.concat([1]));
+    var dpr = window.devicePixelRatio || 1;
+    var W = cv.clientWidth || 600, H = 170;
+    cv.width = W * dpr; cv.height = H * dpr;
+    var ctx = cv.getContext('2d');
+    ctx.scale(dpr, dpr);
+    var gap = 3, bw = (W - gap * (dim - 1)) / dim;
+    var today = new Date();
+    var isCurrent = (y === today.getFullYear() && mo === today.getMonth());
+    cv._bars = [];
+    /* Batang tumbuh dari 0 (animasi) — posisi x/w tetap, hanya tinggi yang diskala. */
+    function drawFrame(prog) {
+      ctx.clearRect(0, 0, W, H);
+      cv._bars = [];
+      for (var d = 1; d <= dim; d++) {
+        var hFull = Math.max(perDay[d] / max * (H - 28), perDay[d] > 0 ? 3 : 0);
+        var h = hFull * prog;
+        var x = (d - 1) * (bw + gap);
+        var isSel = state.selectedDay === d;
+        var isToday = isCurrent && d === today.getDate();
+        ctx.fillStyle = isSel || isToday ? '#0A0A0A' : (perDay[d] > 0 ? '#A1A1A6' : '#EBEBEF');
+        ctx.beginPath();
+        var r = Math.min(4, bw / 2);
+        ctx.roundRect(x, H - 24 - h, bw, Math.max(h, 0), [r, r, 0, 0]);
+        ctx.fill();
+        if (d === 1 || d % 5 === 0 || d === dim) {
+          ctx.fillStyle = '#6E6E73';
+          ctx.font = '11px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(String(d), x + bw / 2, H - 8);
+        }
+        cv._bars.push({ x: x, w: bw, day: d });
+      }
+    }
+    if (chartAnim.raf) cancelAnimationFrame(chartAnim.raf);
+    if (reducedMotion) { drawFrame(1); }
+    else {
+      var cStart = null, cDur = 450;
+      (function cTick(now) {
+        if (!cStart) cStart = now;
+        var p = Math.min((now - cStart) / cDur, 1);
+        var e = 1 - Math.pow(1 - p, 3);
+        drawFrame(e);
+        if (p < 1) chartAnim.raf = requestAnimationFrame(cTick);
+      })(performance.now());
+    }
+    cv.onclick = function (e) {
+      var rect = cv.getBoundingClientRect();
+      var px = e.clientX - rect.left;
+      var hit = (cv._bars || []).find(function (b) { return px >= b.x && px <= b.x + b.w + 3; });
+      if (hit) {
+        state.selectedDay = state.selectedDay === hit.day ? null : hit.day;
+        drawDailyChart(list, y, mo);
+        renderDayDetail();
+      }
+    };
+  }
+
+  function renderCatBars(list) {
+    var box = $('#cat-bars');
+    var byCat = {};
+    list.forEach(function (t) {
+      if (t.type !== 'out') return;
+      byCat[t.cat] = (byCat[t.cat] || 0) + (Number(t.amount) || 0);
+    });
+    var rows = Object.keys(byCat).map(function (k) { return { cat: k, amt: byCat[k] }; })
+      .sort(function (a, b) { return b.amt - a.amt; }).slice(0, 6);
+    if (!rows.length) { box.innerHTML = '<div class="muted small">Belum ada pengeluaran bulan ini.</div>'; return; }
+    var max = rows[0].amt;
+    box.innerHTML = rows.map(function (r) {
+      var c = catOf(r.cat);
+      var w = Math.round(r.amt / max * 100);
+      return '<div class="bar-row"><div class="bar-label">' + esc(c.icon + ' ' + c.name) + '</div>' +
+        '<div class="bar-track"><div class="bar-fill" style="width:0%" data-w="' + w + '%"></div></div>' +
+        '<div class="bar-val">' + fmtShort(r.amt) + '</div></div>';
+    }).join('');
+    /* Batang kategori tumbuh dari 0 (transisi width di CSS). */
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        $all('.bar-fill', box).forEach(function (f) { f.style.width = f.dataset.w; });
+      });
+    });
+  }
+
+  function renderDayDetail() {
+    var box = $('#day-detail');
+    if (!box) return;
+    if (!state.selectedDay) { box.innerHTML = ''; return; }
+    var m = state.month;
+    var key = m + '-' + String(state.selectedDay).padStart(2, '0');
+    var list = state.txs.filter(function (t) { return t.date === key; })
+      .sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    var out = sumBy(list, 'out'), inn = sumBy(list, 'in');
+    box.innerHTML = '<div class="card card-soft" style="margin-top:12px">' +
+      '<div class="row"><div style="font-weight:800">' + state.selectedDay + ' ' + monthName(m) + '</div>' +
+      '<button class="btn btn-ghost btn-sm" id="day-close">Tutup</button></div>' +
+      '<div class="row" style="margin-top:8px"><span class="muted small">Keluar ' + fmtRp(out) + '</span><span class="muted small">Masuk +' + fmtRp(inn) + '</span></div>' +
+      (list.length ? list.map(txRow).join('') : '<div class="muted small" style="margin-top:8px">Tidak ada transaksi hari ini.</div>') +
+      '</div>';
+    $('#day-close').addEventListener('click', function () {
+      state.selectedDay = null;
+      renderDashboard();
+    });
+    bindTxRows(box);
+  }
+
+  function txRow(t) {
+    var c = catOf(t.cat);
+    var sign = t.type === 'in' ? '+' : '−';
+    return '<div class="tx" data-txid="' + esc(t.id) + '">' +
+      '<div class="tx-ico">' + esc(c.icon) + '</div>' +
+      '<div class="tx-body"><div class="tx-name">' + esc(t.note || c.name) + '</div>' +
+      '<div class="tx-sub">' + esc(c.name) + ' · ' + esc(walletOf(t.wallet).name) + ' · ' + esc(t.date || '') + '</div></div>' +
+      '<div class="tx-amt ' + t.type + '">' + sign + fmtRp(t.amount) + '</div></div>';
+  }
+
+  function bindTxRows(scope) {
+    $all('.tx[data-txid]', scope).forEach(function (el) {
+      el.addEventListener('click', function () { openEditTx(el.dataset.txid); });
+    });
+  }
+
+  /* ---------- tambah transaksi ---------- */
+  function bindAdd() {
+    var form = $('#add-form');
+    renderAddChips();
+    $('#add-date').value = todayKey();
+    $all('#add-type button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.addType = b.dataset.type;
+        $all('#add-type button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        renderAddChips();
+      });
+    });
+    $('#btn-voice').addEventListener('click', startVoice);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var amt = parseAmount($('#add-amount').value);
+      if (!amt || amt <= 0) { toast('Isi nominal dulu.'); return; }
+      if (!state.addCat) { toast('Pilih kategori dulu.'); return; }
+      if (!state.addWallet) { toast('Pilih dompet dulu.'); return; }
+      var t = {
+        amount: amt,
+        type: state.addType,
+        cat: state.addCat,
+        wallet: state.addWallet,
+        note: $('#add-note').value.trim(),
+        date: $('#add-date').value || todayKey(),
+        source: 'manual'
+      };
+      var file = $('#add-receipt').files[0];
+      AlfaDB.addTx(t).then(function (saved) {
+        state._flashTx = saved.id; /* transaksi baru: beri animasi masuk di daftar */
+        var done = Promise.resolve();
+        if (file) done = AlfaDB.saveReceipt(saved.id, file);
+        return done.then(function () {
+          form.reset();
+          $('#add-date').value = todayKey();
+          $('#receipt-name').textContent = '';
+          return loadAll();
+        });
+      }).then(function () {
+        renderAll();
+        toast('Tersimpan ' + fmtRp(amt) + '.');
+        showView('dashboard');
+      });
+    });
+    $('#add-receipt').addEventListener('change', function () {
+      var f = this.files[0];
+      $('#receipt-name').textContent = f ? ('Struk: ' + f.name + ' (' + Math.round(f.size / 1024) + ' KB)') : '';
+    });
+  }
+
+  function parseAmount(s) {
+    if (!s) return 0;
+    s = String(s).replace(/[^0-9]/g, '');
+    return parseInt(s, 10) || 0;
+  }
+
+  function renderAddChips() {
+    var cats = state.cats.filter(function (c) { return c.type === state.addType; });
+    if (!state.addCat || !cats.some(function (c) { return c.id === state.addCat; })) {
+      state.addCat = cats.length ? cats[0].id : null;
+    }
+    $('#add-cats').innerHTML = cats.map(function (c) {
+      return '<button type="button" class="chip' + (c.id === state.addCat ? ' on' : '') + '" data-cat="' + esc(c.id) + '">' + esc(c.icon) + ' ' + esc(c.name) + '</button>';
+    }).join('');
+    $all('#add-cats .chip').forEach(function (ch) {
+      ch.addEventListener('click', function () { state.addCat = ch.dataset.cat; renderAddChips(); });
+    });
+    if (!state.addWallet || !state.wallets.some(function (w) { return w.id === state.addWallet; })) {
+      state.addWallet = state.wallets.length ? state.wallets[0].id : null;
+    }
+    $('#add-wallets').innerHTML = state.wallets.map(function (w) {
+      return '<button type="button" class="chip' + (w.id === state.addWallet ? ' on' : '') + '" data-wallet="' + esc(w.id) + '">' + esc(w.name) + '</button>';
+    }).join('');
+    $all('#add-wallets .chip').forEach(function (ch) {
+      ch.addEventListener('click', function () { state.addWallet = ch.dataset.wallet; renderAddChips(); });
+    });
+  }
+
+  function startVoice() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { toast('Suara tidak didukung browser ini. Ketik manual ya.'); return; }
+    try {
+      var rec = new SR();
+      rec.lang = 'id-ID';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      toast('Mendengarkan… sebutkan catatan, misal "kopi dua puluh lima ribu".');
+      rec.onresult = function (e) {
+        var txt = e.results[0][0].transcript;
+        $('#add-note').value = txt;
+        var num = parseSpokenNumber(txt);
+        if (num) $('#add-amount').value = String(num);
+        toast('Suara dicatat: "' + txt + '"');
+      };
+      rec.onerror = function () { toast('Suara gagal. Coba lagi atau ketik manual.'); };
+      rec.start();
+    } catch (e) { toast('Suara gagal dimulai.'); }
+  }
+
+  function parseSpokenNumber(txt) {
+    // angka digit dulu ("25000", "25 ribu")
+    var m = /(\d[\d.,]*)\s*(ribu|rb|juta|jt)?/i.exec(txt);
+    if (m) {
+      var n = parseFloat(m[1].replace(/\./g, '').replace(',', '.'));
+      if (m[2]) n *= /juta|jt/i.test(m[2]) ? 1e6 : 1e3;
+      if (n > 0) return Math.round(n);
+    }
+    // kata bilangan sederhana
+    var words = { satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8, sembilan: 9, sepuluh: 10, sebelas: 11, duabelas: 12, tigabelas: 13, limabelas: 15, duapuluh: 20, tigapuluh: 30, limapuluh: 50 };
+    var total = 0, found = false;
+    txt.toLowerCase().split(/[\s-]+/).forEach(function (w) {
+      if (words[w] != null) { total += words[w]; found = true; }
+      if (w === 'ratus') { total *= 100; found = true; }
+      if (w === 'ribu' || w === 'rb') { total *= 1000; found = true; }
+      if (w === 'juta' || w === 'jt') { total *= 1e6; found = true; }
+    });
+    return found && total > 0 ? total : 0;
+  }
+
+  /* ---------- daftar transaksi ---------- */
+  function bindTx() {
+    $('#tx-search').addEventListener('input', function () { state.txFilter = this.value.toLowerCase(); renderTxList(); });
+    $all('#tx-type button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.txType = b.dataset.type;
+        $all('#tx-type button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        renderTxList();
+      });
+    });
+    $('#tx-month').addEventListener('change', function () { state.month = this.value; renderTxList(); renderDashboard(); });
+  }
+  function switchTxTab(tab) {
+    $all('#tx-type button').forEach(function (b) { b.classList.toggle('on', b.dataset.type === tab); });
+    state.txType = tab;
+    renderTxList();
+  }
+
+  function renderTxList() {
+    var mInput = $('#tx-month');
+    if (!mInput.value) mInput.value = state.month;
+    state.month = mInput.value;
+    var list = state.txs.slice().sort(function (a, b) { return (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0); });
+    list = list.filter(function (t) { return (t.date || '').slice(0, 7) === state.month; });
+    if (state.txType !== 'all' && state.txType !== 'drafts') list = list.filter(function (t) { return t.type === state.txType; });
+    if (state.txFilter) {
+      list = list.filter(function (t) {
+        return ((t.note || '') + ' ' + catOf(t.cat).name + ' ' + walletOf(t.wallet).name).toLowerCase().indexOf(state.txFilter) > -1;
+      });
+    }
+    var box = $('#tx-list');
+    if (state.txType === 'drafts') { renderDraftList(box); return; }
+    if (!list.length) { box.innerHTML = '<div class="card card-soft" style="text-align:center;color:var(--muted)">Belum ada transaksi di bulan ini.</div>'; return; }
+    box.innerHTML = list.map(txRow).join('');
+    if (state._flashTx) {
+      var fresh = box.querySelector('.tx[data-txid="' + state._flashTx + '"]');
+      if (fresh) fresh.classList.add('tx-new');
+    }
+    bindTxRows(box);
+  }
+
+  function openEditTx(id) {
+    AlfaDB.getTx(id).then(function (t) {
+      if (!t) return;
+      openSheet(
+        '<h2>Edit Transaksi</h2>' +
+        '<div class="muted small" style="margin-bottom:14px">' + esc(catOf(t.cat).name) + ' · ' + esc(t.date || '') + '</div>' +
+        '<div class="field"><label>Nominal (Rp)</label><input id="ed-amount" class="input" inputmode="numeric" value="' + t.amount + '"></div>' +
+        '<div class="field"><label>Catatan</label><input id="ed-note" class="input" value="' + esc(t.note || '') + '"></div>' +
+        '<div class="field"><label>Tanggal</label><input id="ed-date" class="input" type="date" value="' + esc(t.date || '') + '"></div>' +
+        '<div id="ed-receipt"></div>' +
+        '<div style="display:flex;gap:8px;margin-top:16px">' +
+        '<button class="btn btn-block" id="ed-save">Simpan</button>' +
+        '<button class="btn btn-danger" id="ed-del">Hapus</button></div>'
+      );
+      AlfaDB.getReceipt(id).then(function (r) {
+        if (r && r.blob) {
+          var url = URL.createObjectURL(r.blob);
+          $('#ed-receipt').innerHTML = '<div class="field"><label>Struk terlampir</label><img src="' + url + '" style="border-radius:12px;border:1px solid var(--line);max-height:220px"></div>';
+        }
+      });
+      $('#ed-save').addEventListener('click', function () {
+        t.amount = parseAmount($('#ed-amount').value);
+        t.note = $('#ed-note').value.trim();
+        t.date = $('#ed-date').value || t.date;
+        if (!t.amount) { toast('Nominal tidak boleh kosong.'); return; }
+        AlfaDB.updateTx(t).then(loadAll).then(function () { renderAll(); closeSheet(); toast('Transaksi diperbarui.'); });
+      });
+      $('#ed-del').addEventListener('click', function () {
+        if (!confirm('Hapus transaksi ini?')) return;
+        AlfaDB.deleteTx(id).then(loadAll).then(function () { renderAll(); closeSheet(); toast('Transaksi dihapus.'); });
+      });
+    });
+  }
+
+  /* ---------- sheet modal ---------- */
+  function openSheet(html) {
+    $('#sheet').innerHTML = html;
+    $('#sheet').classList.add('on');
+    $('#sheet-backdrop').classList.add('on');
+  }
+  function closeSheet() {
+    $('#sheet').classList.remove('on');
+    $('#sheet-backdrop').classList.remove('on');
+  }
+
+  /* ---------- anggaran ---------- */
+  function bindBudget() {
+    $('#budget-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var amt = parseAmount($('#budget-amount').value);
+      if (!amt || amt <= 0) { toast('Isi anggaran dulu.'); return; }
+      AlfaDB.setBudget(state.month, amt).then(function () {
+        renderBudget();
+        renderDashboard();
+        toast('Anggaran ' + monthName(state.month) + ' dipasang: ' + fmtRp(amt) + '.');
+      });
+    });
+  }
+  function renderBudget() {
+    $('#budget-month-label').textContent = monthName(state.month);
+    AlfaDB.getBudget(state.month).then(function (b) {
+      var list = monthTx(state.month);
+      var out = sumBy(list, 'out');
+      $('#budget-current').textContent = b && b.amount ? fmtRp(b.amount) : 'Belum dipasang';
+      $('#budget-spent').textContent = fmtRp(out);
+      $('#budget-left').textContent = fmtRp((b ? b.amount : 0) - out);
+      if (b && b.amount) $('#budget-amount').value = b.amount;
+    });
+  }
+
+  /* ---------- draft ---------- */
+  function bindDrafts() { /* dirender lewat renderDraftList */ }
+  function updateDraftBadge() {
+    AlfaDB.allDrafts().then(function (ds) {
+      var b = $('#draft-count');
+      if (b) b.textContent = ds.length ? ' (' + ds.length + ')' : '';
+    });
+  }
+  function renderDraftList(box) {
+    AlfaDB.allDrafts().then(function (ds) {
+      ds.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      if (!ds.length) { box.innerHTML = '<div class="card card-soft" style="text-align:center;color:var(--muted)">Tidak ada draft. Draft muncul dari Sync Gmail atau Share struk yang belum yakin.</div>'; return; }
+      box.innerHTML = ds.map(function (d) {
+        return '<div class="card" style="margin-bottom:10px">' +
+          '<div class="row"><div style="font-weight:800">' + esc(d.merchant || d.raw || 'Transaksi') + '</div>' +
+          '<span class="badge">' + esc(d.source || 'draft') + '</span></div>' +
+          '<div class="muted small" style="margin:4px 0 10px">' + esc(d.date || '') + ' · ' + esc(d.raw || '') + '</div>' +
+          '<div class="row"><div style="font-weight:800;font-size:18px">' + (d.amount ? fmtRp(d.amount) : 'Nominal belum yakin') + '</div>' +
+          '<div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" data-draft-edit="' + esc(d.id) + '">Perbaiki</button>' +
+          '<button class="btn btn-sm" data-draft-ok="' + esc(d.id) + '">Simpan</button>' +
+          '<button class="btn btn-danger btn-sm" data-draft-del="' + esc(d.id) + '">Buang</button></div></div></div>';
+      }).join('');
+      $all('[data-draft-ok]', box).forEach(function (btn) {
+        btn.addEventListener('click', function () { confirmDraft(btn.dataset.draftOk); });
+      });
+      $all('[data-draft-del]', box).forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          AlfaDB.deleteDraft(btn.dataset.draftDel).then(function () { renderTxList(); updateDraftBadge(); toast('Draft dibuang.'); });
+        });
+      });
+      $all('[data-draft-edit]', box).forEach(function (btn) {
+        btn.addEventListener('click', function () { openEditDraft(btn.dataset.draftEdit); });
+      });
+    });
+  }
+  /* Struk draft ikut pindah ke transaksi baru (kalau ada). */
+  function moveDraftReceipt(draftId, txId) {
+    return AlfaDB.getReceipt(draftId).then(function (r) {
+      if (!r || !r.blob) return;
+      return AlfaDB.saveReceipt(txId, r.blob).then(function () { return AlfaDB.deleteReceipt(draftId); });
+    });
+  }
+  function confirmDraft(id) {
+    AlfaDB.allDrafts().then(function (ds) {
+      var d = ds.find(function (x) { return x.id === id; });
+      if (!d || !d.amount) { toast('Lengkapi nominal dulu lewat tombol Perbaiki.'); return; }
+      return AlfaDB.addTx({
+        amount: d.amount, type: d.type || 'out', cat: 'lainnya',
+        wallet: d.wallet || 'tunai', note: d.merchant || 'Dari Gmail', date: d.date || todayKey(), source: d.source || 'gmail'
+      }).then(function (saved) {
+        return moveDraftReceipt(id, saved.id).then(function () { return AlfaDB.deleteDraft(id); });
+      }).then(loadAll).then(function () {
+        renderAll(); toast('Draft disimpan sebagai transaksi.');
+      });
+    });
+  }
+  function openEditDraft(id) {
+    AlfaDB.allDrafts().then(function (ds) {
+      var d = ds.find(function (x) { return x.id === id; });
+      if (!d) return;
+      openSheet(
+        '<h2>Perbaiki Draft</h2><div class="muted small" style="margin-bottom:14px">' + esc(d.raw || '') + '</div>' +
+        '<div class="field"><label>Nominal (Rp)</label><input id="dr-amount" class="input" inputmode="numeric" value="' + (d.amount || '') + '"></div>' +
+        '<div class="field"><label>Nama / merchant</label><input id="dr-merchant" class="input" value="' + esc(d.merchant || '') + '"></div>' +
+        '<div class="field"><label>Tanggal</label><input id="dr-date" class="input" type="date" value="' + esc(d.date || todayKey()) + '"></div>' +
+        '<button class="btn btn-block" id="dr-save">Simpan sebagai transaksi</button>'
+      );
+      $('#dr-save').addEventListener('click', function () {
+        d.amount = parseAmount($('#dr-amount').value);
+        d.merchant = $('#dr-merchant').value.trim();
+        d.date = $('#dr-date').value || d.date;
+        if (!d.amount) { toast('Isi nominal dulu.'); return; }
+        AlfaDB.addTx({
+          amount: d.amount, type: d.type || 'out', cat: 'lainnya',
+          wallet: d.wallet || 'tunai', note: d.merchant || 'Dari Gmail', date: d.date, source: d.source || 'gmail'
+        }).then(function (saved) {
+          return moveDraftReceipt(id, saved.id).then(function () { return AlfaDB.deleteDraft(id); });
+        }).then(loadAll).then(function () {
+          renderAll(); closeSheet(); toast('Draft disimpan.');
+        });
+      });
+    });
+  }
+
+  /* ---------- pengaturan ---------- */
+  function bindSettings() {
+    $('#btn-export').addEventListener('click', exportCsv);
+    $('#btn-import').addEventListener('click', function () { $('#import-file').click(); });
+    $('#import-file').addEventListener('change', importCsv);
+    $('#btn-add-wallet').addEventListener('click', function () {
+      var name = prompt('Nama dompet baru (misal: DANA, BRI):');
+      if (!name || !name.trim()) return;
+      AlfaDB.saveWallet({ name: name.trim(), kind: 'lain' }).then(loadAll).then(function () { renderAll(); toast('Dompet ditambah.'); });
+    });
+    $('#btn-add-cat').addEventListener('click', function () {
+      var name = prompt('Nama kategori baru:');
+      if (!name || !name.trim()) return;
+      var icon = prompt('Ikon (emoji, misal 🧺):', '📦') || '📦';
+      var type = confirm('Kategori ini untuk PEMASUKAN? (OK = pemasukan, Batal = pengeluaran)') ? 'in' : 'out';
+      AlfaDB.saveCat({ name: name.trim(), icon: icon.trim(), type: type }).then(loadAll).then(function () { renderAll(); toast('Kategori ditambah.'); });
+    });
+    $('#btn-gmail-sync').addEventListener('click', runGmailSync);
+    $('#btn-reset').addEventListener('click', function () {
+      if (!confirm('Hapus SEMUA data ' + appName() + ' di perangkat ini? Tindakan ini tidak bisa dibatalkan.')) return;
+      AlfaDB.clearAll().then(loadAll).then(function () { renderAll(); toast('Semua data dihapus.'); });
+    });
+    $('#sheet-backdrop').addEventListener('click', closeSheet);
+  }
+
+  function renderSettings() {
+    // dompet
+    $('#wallet-list').innerHTML = state.wallets.map(function (w) {
+      return '<div class="set-row"><div><div class="t">' + esc(w.name) + '</div><div class="d">' + esc(w.kind || '') + '</div></div>' +
+        '<button class="btn btn-ghost btn-sm" data-del-wallet="' + esc(w.id) + '">Hapus</button></div>';
+    }).join('');
+    $all('[data-del-wallet]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Hapus dompet ini? Transaksi yang memakai dompet ini tetap tersimpan.')) return;
+        AlfaDB.deleteWallet(b.dataset.delWallet).then(loadAll).then(function () { renderAll(); });
+      });
+    });
+    // kategori
+    var grouped = { out: [], in: [] };
+    state.cats.forEach(function (c) { (grouped[c.type] || grouped.out).push(c); });
+    function catRows(list) {
+      return list.map(function (c) {
+        return '<div class="set-row"><div><div class="t">' + esc(c.icon) + ' ' + esc(c.name) + '</div></div>' +
+          '<div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-ren-cat="' + esc(c.id) + '">Ganti nama</button>' +
+          '<button class="btn btn-ghost btn-sm" data-del-cat="' + esc(c.id) + '">Hapus</button></div></div>';
+      }).join('');
+    }
+    $('#cat-list-out').innerHTML = catRows(grouped.out);
+    $('#cat-list-in').innerHTML = catRows(grouped.in);
+    $all('[data-ren-cat]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var c = state.cats.find(function (x) { return x.id === b.dataset.renCat; });
+        if (!c) return;
+        var name = prompt('Nama baru untuk kategori "' + c.name + '":', c.name);
+        if (!name || !name.trim()) return;
+        c.name = name.trim();
+        AlfaDB.saveCat(c).then(loadAll).then(function () { renderAll(); });
+      });
+    });
+    $all('[data-del-cat]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Hapus kategori ini?')) return;
+        AlfaDB.deleteCat(b.dataset.delCat).then(loadAll).then(function () { renderAll(); });
+      });
+    });
+    renderGmailStatus();
+  }
+
+  /* ---------- CSV ---------- */
+  function exportCsv() {
+    var from = $('#exp-from').value, to = $('#exp-to').value;
+    var list = state.txs.filter(function (t) {
+      if (from && t.date < from) return false;
+      if (to && t.date > to) return false;
+      return true;
+    }).sort(function (a, b) { return (a.date || '').localeCompare(b.date || ''); });
+    var rows = [['tanggal', 'tipe', 'kategori', 'dompet', 'nominal', 'catatan']];
+    list.forEach(function (t) {
+      rows.push([t.date || '', t.type, catOf(t.cat).name, walletOf(t.wallet).name, t.amount, (t.note || '').replace(/"/g, '""')]);
+    });
+    var csv = rows.map(function (r) { return r.map(function (v) { return '"' + String(v).replace(/"/g, '""') + '"'; }).join(','); }).join('\n');
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = appSlug() + '-' + (from || 'semua') + '-' + (to || 'semua') + '.csv';
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+    toast(list.length + ' transaksi diekspor ke CSV.');
+  }
+
+  function importCsv(e) {
+    var f = e.target.files[0];
+    if (!f) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      var lines = String(reader.result).split(/\r?\n/).filter(Boolean);
+      var added = 0;
+      var chain = Promise.resolve();
+      lines.slice(1).forEach(function (line) {
+        var cols = parseCsvLine(line);
+        if (cols.length < 5) return;
+        var date = cols[0], type = cols[1] === 'in' ? 'in' : 'out';
+        var catName = (cols[2] || '').trim();
+        var cat = state.cats.find(function (c) { return c.name.toLowerCase() === catName.toLowerCase() && c.type === type; });
+        var walletName = (cols[3] || '').trim();
+        var wallet = state.wallets.find(function (w) { return w.name.toLowerCase() === walletName.toLowerCase(); });
+        var amount = parseAmount(cols[4]);
+        if (!amount || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+        chain = chain.then(function () {
+          return AlfaDB.addTx({
+            amount: amount, type: type,
+            cat: cat ? cat.id : (type === 'in' ? 'lain-masuk' : 'lainnya'),
+            wallet: wallet ? wallet.id : 'tunai',
+            note: (cols[5] || '').trim(), date: date, source: 'csv'
+          }).then(function () { added++; });
+        });
+      });
+      chain.then(loadAll).then(function () {
+        renderAll();
+        toast(added + ' transaksi diimpor dari CSV.');
+        e.target.value = '';
+      });
+    };
+    reader.readAsText(f);
+  }
+  function parseCsvLine(line) {
+    var out = [], cur = '', inQ = false;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i];
+      if (inQ) {
+        if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else inQ = false; }
+        else cur += ch;
+      } else if (ch === '"') inQ = true;
+      else if (ch === ',') { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
+
+  /* ---------- Gmail ---------- */
+  function renderGmailStatus() {
+    var box = $('#gmail-status');
+    if (!box) return;
+    if (!window.GmailSync || !GmailSync.configured()) {
+      box.innerHTML = '<div class="card card-soft"><div style="font-weight:800">Gmail belum diatur</div>' +
+        '<div class="muted small" style="margin:4px 0 10px">Untuk catat otomatis dari email pembayaran, isi Client ID dulu. Aplikasi tetap jalan penuh tanpa ini.</div>' +
+        '<a href="../GOOGLE-SETUP.md" target="_blank" rel="noopener" style="font-weight:700">Buka panduan setup (GOOGLE-SETUP.md) →</a></div>';
+      $('#btn-gmail-sync').disabled = true;
+      $('#btn-gmail-sync').style.opacity = '.45';
+      return;
+    }
+    $('#btn-gmail-sync').disabled = false;
+    $('#btn-gmail-sync').style.opacity = '1';
+    AlfaDB.kvGet('gmail.lastSync').then(function (last) {
+      box.innerHTML = '<div class="card card-soft"><div style="font-weight:800">Gmail terhubung (mode setup)</div>' +
+        '<div class="muted small" style="margin-top:4px">' +
+        (last ? 'Sync terakhir: ' + new Date(last).toLocaleString('id-ID') : 'Belum pernah sync.') +
+        '<br>Yang dibaca hanya email pembayaran. Token tidak pernah disimpan.</div></div>';
+    });
+  }
+
+  function runGmailSync() {
+    if (!window.GmailSync || !GmailSync.configured()) { toast('Client ID belum diisi. Lihat GOOGLE-SETUP.md.'); return; }
+    var btn = $('#btn-gmail-sync');
+    btn.disabled = true;
+    btn.textContent = 'Menghubungkan…';
+    $('#gmail-progress').textContent = 'Meminta izin Google…';
+    GmailSync.sync(function (msg) { $('#gmail-progress').textContent = msg; }).then(function (res) {
+      $('#gmail-progress').textContent = '';
+      btn.disabled = false;
+      btn.textContent = 'Sync Gmail';
+      renderAll();
+      if (!res.checked) { toast('Tidak ada email pembayaran baru.'); return; }
+      toast('Dicek ' + res.checked + ' email: ' + res.added.length + ' tercatat, ' + res.drafts.length + ' masuk Draft.');
+      if (res.drafts.length) showView('tx'), switchTxTab('drafts');
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = 'Sync Gmail';
+      $('#gmail-progress').textContent = '';
+      toast('Sync gagal: ' + (e && e.message || e));
+    });
+  }
+
+  // ekspos untuk QA otomatis
+  window.AlfaApp = {
+    state: state, loadAll: loadAll, renderAll: renderAll,
+    fmtRp: fmtRp, parseAmount: parseAmount,
+    parseSpokenNumber: parseSpokenNumber
+  };
+})();

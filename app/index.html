@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FFFFFF">
+<meta name="description" content="AlfaSaku — pencatat keuangan gratis. Datamu tersimpan di perangkatmu sendiri.">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icons/icon-192.png">
+<title>AlfaSaku — Catat uangmu. Gratis selamanya.</title>
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="app-header-in">
+    <a class="logo" href="../"><img src="../icons/icon-192.png" alt=""> <span data-app-name>AlfaSaku</span></a>
+    <span class="badge" id="dash-month">—</span>
+  </div>
+</header>
+
+<main class="app-wrap">
+
+  <!-- ============ DASHBOARD ============ -->
+  <section class="view" id="view-dashboard">
+    <h1>Beranda</h1>
+    <p class="muted small">Pengeluaran bulan ini, dibanding bulan lalu.</p>
+
+    <div class="card card-dark" style="margin-top:16px">
+      <div class="small muted">Pengeluaran bulan ini</div>
+      <div class="hero-num" id="dash-out" style="margin:6px 0 2px">Rp 0</div>
+      <div class="small" id="dash-diff">Belum ada data.</div>
+      <div class="divider" style="background:#2C2C2E"></div>
+      <div class="row">
+        <div><div class="small muted">Pemasukan</div><div style="font-weight:800" id="dash-in">+Rp 0</div></div>
+        <button class="btn btn-sm" style="background:#fff;color:#0A0A0A" data-goto="add">+ Catat</button>
+      </div>
+    </div>
+
+    <h2>Anggaran</h2>
+    <div class="card" id="dash-budget"><div class="muted small">Memuat…</div></div>
+
+    <h2>Pengeluaran harian</h2>
+    <div class="card">
+      <div class="chart-wrap"><canvas id="chart-daily" height="170"></canvas></div>
+      <div class="small muted" style="margin-top:8px">Ketuk satu batang untuk melihat transaksi hari itu.</div>
+      <div id="day-detail"></div>
+    </div>
+
+    <h2>Per kategori</h2>
+    <div class="card" id="cat-bars"><div class="muted small">Memuat…</div></div>
+  </section>
+
+  <!-- ============ TAMBAH ============ -->
+  <section class="view" id="view-add">
+    <h1>Catat</h1>
+    <p class="muted small">Satu transaksi, lima detik.</p>
+    <form id="add-form" style="margin-top:16px">
+      <div class="seg" id="add-type" style="margin-bottom:16px">
+        <button type="button" data-type="out" class="on">Pengeluaran</button>
+        <button type="button" data-type="in">Pemasukan</button>
+      </div>
+      <input id="add-amount" class="amount-input" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="Nominal rupiah">
+      <div class="small muted" style="text-align:center;margin-bottom:16px">Nominal dalam Rupiah</div>
+      <div class="field"><label>Kategori</label><div class="chips" id="add-cats"></div></div>
+      <div class="field"><label>Dompet</label><div class="chips" id="add-wallets"></div></div>
+      <div class="field"><label>Catatan</label><input id="add-note" class="input" placeholder="Misal: Kopi Senja" maxlength="80"></div>
+      <div class="field"><label>Tanggal</label><input id="add-date" class="input" type="date"></div>
+      <div class="field">
+        <label>Foto struk (opsional)</label>
+        <input id="add-receipt" type="file" accept="image/*" class="input">
+        <div class="small muted" id="receipt-name" style="margin-top:6px"></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="submit" class="btn btn-block">Simpan</button>
+        <button type="button" class="btn btn-ghost" id="btn-voice" title="Catat pakai suara">🎙️</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- ============ TRANSAKSI ============ -->
+  <section class="view" id="view-tx">
+    <h1>Transaksi</h1>
+    <p class="muted small">Ketuk satu transaksi untuk mengedit atau melihat struknya.</p>
+    <div style="margin-top:16px" class="stack">
+      <input id="tx-search" class="input" placeholder="Cari catatan, kategori, dompet…" autocomplete="off">
+      <div style="display:flex;gap:8px;align-items:center">
+        <div class="seg" id="tx-type" style="flex:1">
+          <button type="button" data-type="all" class="on">Semua</button>
+          <button type="button" data-type="out">Keluar</button>
+          <button type="button" data-type="in">Masuk</button>
+          <button type="button" data-type="drafts">Draft<span id="draft-count"></span></button>
+        </div>
+        <input id="tx-month" type="month" class="input" style="width:150px">
+      </div>
+    </div>
+    <div id="tx-list" style="margin-top:14px"></div>
+  </section>
+
+  <!-- ============ ANGGARAN ============ -->
+  <section class="view" id="view-budget">
+    <h1>Anggaran</h1>
+    <p class="muted small">Pasang sekali. Aplikasi membagi sisanya ke hari yang tersisa.</p>
+    <div class="card" style="margin-top:16px">
+      <div class="small muted">Bulan</div>
+      <div style="font-weight:800;font-size:19px" id="budget-month-label">—</div>
+      <div class="divider"></div>
+      <div class="row"><span class="muted">Anggaran</span><strong id="budget-current">—</strong></div>
+      <div class="row" style="margin-top:8px"><span class="muted">Terpakai</span><strong id="budget-spent">—</strong></div>
+      <div class="row" style="margin-top:8px"><span class="muted">Sisa</span><strong id="budget-left">—</strong></div>
+    </div>
+    <form id="budget-form" class="card" style="margin-top:12px">
+      <div class="field"><label>Anggaran bulanan (Rp)</label><input id="budget-amount" class="input" inputmode="numeric" placeholder="Misal: 3000000"></div>
+      <button type="submit" class="btn btn-block">Pasang Anggaran</button>
+    </form>
+  </section>
+
+  <!-- ============ PENGATURAN ============ -->
+  <section class="view" id="view-settings">
+    <h1>Pengaturan</h1>
+
+    <h2>Dompet</h2>
+    <div class="card"><div id="wallet-list"></div>
+      <button class="btn btn-ghost btn-sm" id="btn-add-wallet" style="margin-top:12px">+ Tambah Dompet</button>
+    </div>
+
+    <h2>Kategori pengeluaran</h2>
+    <div class="card"><div id="cat-list-out"></div></div>
+    <h2>Kategori pemasukan</h2>
+    <div class="card"><div id="cat-list-in"></div>
+      <button class="btn btn-ghost btn-sm" id="btn-add-cat" style="margin-top:12px">+ Tambah Kategori</button>
+    </div>
+
+    <h2>Ekspor / Impor</h2>
+    <div class="card">
+      <div class="field"><label>Rentang tanggal (kosongkan = semua)</label>
+        <div style="display:flex;gap:8px"><input id="exp-from" type="date" class="input"><input id="exp-to" type="date" class="input"></div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-ghost" id="btn-export">Ekspor CSV</button>
+        <button class="btn btn-ghost" id="btn-import">Impor CSV</button>
+        <input id="import-file" type="file" accept=".csv,text/csv" hidden>
+      </div>
+      <p class="small muted" style="margin-top:10px">Format CSV: tanggal,tipe,kategori,dompet,nominal,catatan.</p>
+    </div>
+
+    <h2>Sync Gmail</h2>
+    <div id="gmail-status" style="margin-bottom:10px"></div>
+    <button class="btn btn-block" id="btn-gmail-sync">Sync Gmail</button>
+    <div class="small muted" id="gmail-progress" style="margin-top:8px;min-height:18px"></div>
+    <p class="small muted">Hanya email pembayaran yang dibaca. Token akses tidak pernah disimpan di perangkat. Yang tidak yakin masuk Draft untuk kamu konfirmasi.</p>
+
+    <h2>Privasi</h2>
+    <div class="card card-soft">
+      <p style="font-size:14px">Datamu tersimpan di perangkatmu sendiri (IndexedDB di browser), bukan di server kami. Tidak ada akun, tidak ada pelacak pihak ketiga, tidak ada iklan. Menghapus data di bawah ini menghapus semuanya dari perangkat ini.</p>
+    </div>
+    <button class="btn btn-danger btn-block" id="btn-reset" style="margin-top:12px">Hapus Semua Data</button>
+    <p class="small muted" style="margin-top:24px;text-align:center"><span data-app-name>AlfaSaku</span> — gratis selamanya.</p>
+  </section>
+</main>
+
+<button class="fab" id="fab-add" aria-label="Tambah transaksi">+</button>
+
+<nav class="bottomnav">
+  <button data-view="dashboard"><span class="ico">🏠</span>Beranda</button>
+  <button data-view="tx"><span class="ico">🧾</span>Transaksi</button>
+  <button data-view="budget"><span class="ico">🎯</span>Anggaran</button>
+  <button data-view="settings"><span class="ico">⚙️</span>Pengaturan</button>
+</nav>
+
+<div class="sheet-backdrop" id="sheet-backdrop"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script src="../config.js"></script>
+<script src="../db.js"></script>
+<script src="../gmail.js"></script>
+<script src="../app.js"></script>
+</body>
+</html>
