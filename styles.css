@@ -395,6 +395,9 @@ html { overflow-x: clip; }
   transition: transform .45s cubic-bezier(.2,.7,.2,1);
 }
 .sticky-cta.show { transform: translateX(-50%) translateY(0); }
+.sticky-cta .btn { white-space: nowrap; }
 @media (max-width: 640px) { .sticky-cta .btn { padding: 11px 16px; font-size: 14px; } }
+@media (max-width: 380px) { .sticky-cta .btn { padding: 10px 12px; font-size: 13px; } }
+@media (max-width: 640px) { .landing-footer { padding-bottom: 140px; } }
 .landing-footer { padding-bottom: 110px; }
 
