@@ -2,11 +2,15 @@
    ALFAKU — service worker
    Pola Oyenza: app-shell cache + navigasi network-first dengan
    fallback shell offline + aset ber-hash cache-first.
-   Nama cache internal: alfasaku-shell-v2 (konsisten).
+   Nama cache internal: alfasaku-shell-v3 (naik tiap ada perubahan file shell —
+   wajib, karena aset disajikan cache-first: tanpa ganti nama cache,
+   browser akan terus menyajikan styles.css/app.js lama dari cache
+   service worker walau file di server sudah baru dan walau pengguna
+   sudah hapus cache browser biasa).
    ============================================================ */
 importScripts('share-lib.js');
 
-var SHELL_CACHE = 'alfasaku-shell-v2';
+var SHELL_CACHE = 'alfasaku-shell-v3';
 var SHARED_CACHE = 'alfasaku-shared';
 // Base path dihitung dari scope registrasi service worker — berakhiran '/'.
 // Di Vercel (root): scope = origin + '/'. Di GitHub Pages project:
@@ -75,17 +79,22 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // Aset statis (font, ikon, css, js): cache-first
+  // Aset statis (font, ikon, css, js).
+  // CSS/JS: stale-while-revalidate — sajikan cache langsung, perbarui di
+  // latar belakang, supaya deploy baru sampai maksimal satu reload
+  // berikutnya tanpa harus naikkan versi cache. Font/ikon: cache-first.
+  var isCode = url.pathname.endsWith('.css') || url.pathname.endsWith('.js');
   e.respondWith(
     caches.match(e.request).then(function (hit) {
-      if (hit) return hit;
-      return fetch(e.request).then(function (res) {
+      if (hit && !isCode) return hit; // font/ikon: cache-first
+      var network = fetch(e.request).then(function (res) {
         if (res && res.ok) {
           var copy = res.clone();
           caches.open(SHELL_CACHE).then(function (c) { c.put(e.request, copy); });
         }
         return res;
-      });
+      }).catch(function () { return hit || null; });
+      return hit || network; // CSS/JS: cache dulu, network memperbarui di belakang
     })
   );
 });
