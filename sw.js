@@ -2,7 +2,7 @@
    ALFAKU — service worker
    Pola Oyenza: app-shell cache + navigasi network-first dengan
    fallback shell offline + aset ber-hash cache-first.
-   Nama cache internal: alfasaku-shell-v4 (naik tiap ada perubahan file shell —
+   Nama cache internal: alfasaku-shell-v5 (naik tiap ada perubahan file shell —
    wajib, karena aset disajikan cache-first: tanpa ganti nama cache,
    browser akan terus menyajikan styles.css/app.js lama dari cache
    service worker walau file di server sudah baru dan walau pengguna
@@ -10,7 +10,7 @@
    ============================================================ */
 importScripts('share-lib.js');
 
-var SHELL_CACHE = 'alfasaku-shell-v4';
+var SHELL_CACHE = 'alfasaku-shell-v5';
 var SHARED_CACHE = 'alfasaku-shared';
 // Base path dihitung dari scope registrasi service worker — berakhiran '/'.
 // Di Vercel (root): scope = origin + '/'. Di GitHub Pages project:
@@ -102,7 +102,7 @@ self.addEventListener('fetch', function (e) {
 /* ---------- share_target: POST /share -> Draft (tanpa server) ---------- */
 function swOpenDB() {
   return new Promise(function (resolve, reject) {
-    var req = indexedDB.open('alfasaku', 1);
+    var req = indexedDB.open('alfasaku', 2);
     req.onupgradeneeded = function (e) {
       /* Kalau DB belum ada (pengguna baru yang share duluan), buat semua
          store seperti db.js — jangan sebagian, supaya app tidak rusak. */
@@ -114,6 +114,8 @@ function swOpenDB() {
       if (!db.objectStoreNames.contains('drafts')) db.createObjectStore('drafts', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('receipts')) db.createObjectStore('receipts', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('subs')) db.createObjectStore('subs', { keyPath: 'id' });
     };
     req.onsuccess = function () { resolve(req.result); };
     req.onerror = function () { reject(req.error); };

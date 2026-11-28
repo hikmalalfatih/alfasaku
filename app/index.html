@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon-192.png">
 <title>AlfaSaku — Catat uangmu. Gratis selamanya.</title>
-<link rel="stylesheet" href="../styles.css?v=3">
+<link rel="stylesheet" href="../styles.css?v=4">
 </head>
 <body>
 <header class="app-header">
@@ -30,6 +30,11 @@
       <div class="small muted">Pengeluaran bulan ini</div>
       <div class="hero-num" id="dash-out" style="margin:6px 0 2px">Rp 0</div>
       <div class="small" id="dash-diff">Belum ada data.</div>
+      <span class="dash-pill" id="dash-compare-pill" hidden></span>
+      <div class="dash-stats">
+        <div class="dash-stat"><div class="lab">Rata-rata per hari</div><div class="val" id="dash-avg">Rp 0 / hari</div></div>
+        <div class="dash-stat"><div class="lab">Sisa aman per hari</div><div class="val" id="dash-safe">—</div></div>
+      </div>
       <div class="divider" style="background:#2C2C2E"></div>
       <div class="row">
         <div><div class="small muted">Pemasukan</div><div style="font-weight:800" id="dash-in">+Rp 0</div></div>
@@ -42,13 +47,36 @@
 
     <h2>Pengeluaran harian</h2>
     <div class="card">
+      <div class="chart-head"><div class="small" style="font-weight:700">rata-rata <span id="dash-daily-avg">Rp 0 / hari</span></div><span class="badge">Batang harian</span></div>
       <div class="chart-wrap"><canvas id="chart-daily" height="170"></canvas></div>
-      <div class="small muted" style="margin-top:8px">Ketuk satu batang untuk melihat transaksi hari itu.</div>
+      <div class="small muted" style="margin-top:8px" id="dash-daily-summary">Ketuk satu batang untuk melihat transaksi hari itu.</div>
       <div id="day-detail"></div>
     </div>
 
     <h2>Per kategori</h2>
     <div class="card" id="cat-bars"><div class="muted small">Memuat…</div></div>
+
+    <h2>Kekayaan</h2>
+    <div class="card" id="wealth-box"><div class="muted small">Memuat…</div></div>
+
+    <h2>Langganan</h2>
+    <div class="card" id="subs-box"><div class="muted small">Memuat…</div></div>
+
+    <h2>Tanya AlfaSaku</h2>
+    <div class="card">
+      <p class="small muted">Menjawab dari catatanmu sendiri — tanpa server, tanpa AI luar.</p>
+      <div id="ask-chat" style="margin-top:12px"></div>
+      <div class="chips" style="margin-top:12px" id="ask-chips">
+        <button type="button" class="chip" data-q="Bulan lalu habis berapa buat kopi?">Bulan lalu habis berapa buat kopi?</button>
+        <button type="button" class="chip" data-q="Langganan apa yang paling mahal?">Langganan apa yang paling mahal?</button>
+        <button type="button" class="chip" data-q="Bulan ini habis berapa?">Bulan ini habis berapa?</button>
+        <button type="button" class="chip" data-q="Rekap tahunan 2026">Rekap tahunan 2026</button>
+      </div>
+      <form id="ask-form" style="display:flex;gap:8px;margin-top:12px">
+        <input id="ask-input" class="input" placeholder="Tanya apa saja soal uangmu…" autocomplete="off">
+        <button class="btn" type="submit">Tanya</button>
+      </form>
+    </div>
   </section>
 
   <!-- ============ TAMBAH ============ -->

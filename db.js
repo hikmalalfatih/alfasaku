@@ -6,8 +6,8 @@
   'use strict';
 
   var DB_NAME = 'alfasaku';
-  var DB_VERSION = 1;
-  var STORES = ['tx', 'wallets', 'cats', 'budgets', 'drafts', 'receipts', 'kv'];
+  var DB_VERSION = 2;
+  var STORES = ['tx', 'wallets', 'cats', 'budgets', 'drafts', 'receipts', 'kv', 'assets', 'subs'];
   var dbPromise = null;
 
   var DEFAULT_WALLETS = [
@@ -48,6 +48,8 @@
         if (!db.objectStoreNames.contains('drafts')) db.createObjectStore('drafts', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('receipts')) db.createObjectStore('receipts', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('subs')) db.createObjectStore('subs', { keyPath: 'id' });
       };
       req.onsuccess = function (e) { resolve(e.target.result); };
       req.onerror = function (e) { reject(e.target.error); };
@@ -141,6 +143,15 @@
     // key-value (pengaturan, status sync)
     kvGet: function (key) { return get('kv', key).then(function (r) { return r ? r.value : null; }); },
     kvSet: function (key, value) { return put('kv', { key: key, value: value }); },
+    // kekayaan: aset manual { id, name, kind: kas|investasi|kripto|emas|properti|utang, amount }
+    // utang mengurangi kekayaan bersih; alokasi dihitung dari aset positif saja.
+    allAssets: function () { return all('assets'); },
+    saveAsset: function (a) { a.id = a.id || uid('as'); a.createdAt = a.createdAt || Date.now(); return put('assets', a).then(function () { return a; }); },
+    deleteAsset: function (id) { return del('assets', id); },
+    // langganan: { id, name, amount, day: 1-31 }
+    allSubs: function () { return all('subs'); },
+    saveSub: function (s) { s.id = s.id || uid('sb'); s.createdAt = s.createdAt || Date.now(); return put('subs', s).then(function () { return s; }); },
+    deleteSub: function (id) { return del('subs', id); },
     clearAll: function () { return Promise.all(STORES.map(clear)); }
   };
 })();

@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <title>AlfaSaku — Kamu bayar. AlfaSaku yang mencatat.</title>
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
 <div class="landing-wrap">
@@ -126,10 +126,129 @@
     </div>
   </section>
 
-  <section class="card reveal" style="margin-bottom:60px">
-    <h2 style="font-size:24px;margin-bottom:6px">Satu angka yang langsung jelas.</h2>
-    <p class="muted" style="max-width:560px">Pengeluaran bulan ini, dibanding bulan lalu, dan berapa yang masih aman dipakai per hari. Tanpa tabel yang membingungkan.</p>
-    <div style="margin-top:18px"><a class="btn" href="app/">Mulai gratis →</a></div>
+  <section id="satu-angka" class="one-num">
+    <div class="one-num-grid">
+      <div class="reveal">
+        <h2 style="font-size:clamp(36px,5vw,56px);letter-spacing:-0.04em;line-height:1.05">Satu angka yang langsung jelas.</h2>
+        <p class="muted" style="margin-top:14px;max-width:520px;font-size:17px">Pengeluaran bulan ini, dibanding bulan lalu, dan berapa yang masih aman dipakai per hari. Tanpa tabel.</p>
+        <div class="one-num-feat">
+          <div class="f-ico">⇅</div>
+          <div><h3>Dibanding bulan lalu</h3><p>Lebih banyak, lebih hemat, atau hampir sama. Langsung dalam rupiah, bukan persen.</p></div>
+        </div>
+        <div class="one-num-feat">
+          <div class="f-ico">📅</div>
+          <div><h3>Sisa aman per hari</h3><p>Pasang anggaran sekali. AlfaSaku membagi sisanya ke hari yang tersisa.</p></div>
+        </div>
+        <div class="one-num-feat">
+          <div class="f-ico">📊</div>
+          <div><h3>Grafik pilihanmu</h3><p>Batang harian, kalender, per kategori, atau dibanding bulan lalu. Ketuk satu hari untuk lihat angkanya.</p></div>
+        </div>
+        <div style="margin-top:26px"><a class="btn" href="app/">Mulai gratis →</a></div>
+      </div>
+      <div class="one-num-panel reveal">
+        <div class="small muted" style="text-align:right">Pengeluaran Oktober</div>
+        <div class="one-num-total" id="one-num-total" data-total="1264000"><small>Rp&nbsp;</small>0</div>
+        <div><span class="pill-compare">＝ Hampir sama dengan September</span></div>
+        <div class="row" style="margin-top:22px">
+          <div class="small" style="font-weight:700">rata-rata Rp203 rb/hari</div>
+          <span class="badge" style="background:#fff">Batang harian</span>
+        </div>
+        <div class="one-num-bars" id="one-num-bars" role="group" aria-label="Pengeluaran harian, contoh">
+          <button type="button" style="--h:25%" data-day="21 Okt" data-amt="52000" aria-label="21 Oktober, Rp 52.000"></button>
+          <button type="button" style="--h:35%" data-day="22 Okt" data-amt="74000" aria-label="22 Oktober, Rp 74.000"></button>
+          <button type="button" style="--h:18%" data-day="23 Okt" data-amt="38000" aria-label="23 Oktober, Rp 38.000"></button>
+          <button type="button" style="--h:72%" data-day="24 Okt" data-amt="152000" aria-label="24 Oktober, Rp 152.000"></button>
+          <button type="button" style="--h:50%" data-day="25 Okt" data-amt="104000" aria-label="25 Oktober, Rp 104.000"></button>
+          <button type="button" style="--h:84%" data-day="26 Okt" data-amt="176000" aria-label="26 Oktober, Rp 176.000"></button>
+          <button type="button" style="--h:23%" data-day="27 Okt" data-amt="48000" aria-label="27 Oktober, Rp 48.000"></button>
+          <button type="button" style="--h:7%" data-day="28 Okt" data-amt="15000" aria-label="28 Oktober, Rp 15.000"></button>
+          <button type="button" style="--h:39%" data-day="29 Okt" data-amt="82000" aria-label="29 Oktober, Rp 82.000"></button>
+          <button type="button" style="--h:21%" data-day="30 Okt" data-amt="44000" aria-label="30 Oktober, Rp 44.000"></button>
+          <button type="button" style="--h:100%" data-day="1 Nov" data-amt="210000" aria-label="1 November, Rp 210.000"></button>
+          <button type="button" style="--h:56%" data-day="2 Nov" data-amt="118000" aria-label="2 November, Rp 118.000"></button>
+          <button type="button" style="--h:47%" data-day="3 Nov" data-amt="98000" aria-label="3 November, Rp 98.000"></button>
+          <button type="button" class="on" style="--h:30%" data-day="4 Nov" data-amt="62000" aria-label="4 November, Rp 62.000"></button>
+        </div>
+        <div class="one-num-labels" id="one-num-labels" aria-hidden="true"><span>21</span><span>22</span><span>23</span><span>24</span><span>25</span><span>26</span><span>27</span><span>28</span><span>29</span><span>30</span><span>1</span><span>2</span><span>3</span><span class="on">4</span></div>
+        <div class="one-num-detail" id="one-num-detail">4 Nov · Rp 62.000 · rata-rata Rp203 rb/hari untuk 14 hari terakhir</div>
+        <div class="small muted" style="margin-top:10px">Angka contoh — di aplikasi, angka ini dihitung dari transaksimu sendiri.</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="kekayaan" class="wealth-subs">
+    <div class="wealth-grid">
+      <div class="wealth-panel reveal">
+        <h2 style="font-size:28px">Kekayaan</h2>
+        <p class="muted" style="margin-top:6px;max-width:520px">Tabungan, saham, kripto, emas, dan utang dalam satu grafik, dengan harga terkini.</p>
+        <div class="small muted" style="margin-top:20px">Kekayaan bersih</div>
+        <div class="one-num-total" id="wealth-total" data-total="1912480000"><small>Rp&nbsp;</small>0</div>
+        <div><span class="pill-compare">↑ Naik Rp 42 jt dalam 30 hari</span></div>
+        <svg class="wealth-chart" viewBox="0 0 600 160" aria-hidden="true">
+          <path class="area" d="M0,128 L40,126 L80,120 L120,122 L160,112 L200,116 L240,104 L280,108 L320,96 L360,88 L400,90 L440,72 L480,66 L520,58 L560,38 L600,18 L600,160 L0,160 Z" fill="rgba(10,10,10,.06)"/>
+          <path class="line" d="M0,128 L40,126 L80,120 L120,122 L160,112 L200,116 L240,104 L280,108 L320,96 L360,88 L400,90 L440,72 L480,66 L520,58 L560,38 L600,18" fill="none" stroke="#0A0A0A" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="600" cy="18" r="5" fill="#0A0A0A"/>
+        </svg>
+        <div class="alloc-bar" aria-hidden="true">
+          <i style="width:21%;background:#0A0A0A"></i><i style="width:38%;background:#6E6E73"></i><i style="width:8%;background:#A1A1A6"></i><i style="width:11%;background:#D1D1D6"></i><i style="width:22%;background:#EBEBEF"></i>
+        </div>
+        <div class="alloc-legend">
+          <span><i class="alloc-dot" style="background:#0A0A0A"></i>Kas 21%</span>
+          <span><i class="alloc-dot" style="background:#6E6E73"></i>Investasi 38%</span>
+          <span><i class="alloc-dot" style="background:#A1A1A6"></i>Kripto 8%</span>
+          <span><i class="alloc-dot" style="background:#D1D1D6"></i>Emas 11%</span>
+          <span><i class="alloc-dot" style="background:#EBEBEF;border:1px solid #D1D1D6"></i>Properti &amp; aset 22%</span>
+        </div>
+        <div class="small muted" style="margin-top:14px">Angka contoh — di aplikasi, kekayaan dihitung dari aset yang lu catat sendiri. Harga pasar live belum tersedia.</div>
+      </div>
+      <div class="subs-panel reveal">
+        <h2 style="font-size:28px">Langganan</h2>
+        <p class="muted" style="margin-top:6px">Pilih dari 200+ layanan siap pakai, lalu lihat semua tanggal tagihan dan total bulanannya di satu kalender.</p>
+        <div class="small muted" style="margin-top:20px">Tagihan berikutnya</div>
+        <div class="sub-row"><div class="sub-ico">S</div><div class="sub-body"><div class="sub-name">Spotify</div><div class="sub-sub">Tiap tanggal 12</div></div><div class="sub-amt">Rp 59.900</div></div>
+        <div class="sub-row"><div class="sub-ico">N</div><div class="sub-body"><div class="sub-name">Netflix</div><div class="sub-sub">Tiap tanggal 18</div></div><div class="sub-amt">Rp 120.000</div></div>
+        <div class="sub-row"><div class="sub-ico">☁</div><div class="sub-body"><div class="sub-name">iCloud+</div><div class="sub-sub">Tiap tanggal 21</div></div><div class="sub-amt">Rp 15.000</div></div>
+        <div class="sub-row"><div class="sub-ico">▶</div><div class="sub-body"><div class="sub-name">YouTube Premium</div><div class="sub-sub">Tiap tanggal 28</div></div><div class="sub-amt">Rp 69.000</div></div>
+        <div class="row" style="margin-top:16px"><span style="font-weight:800">Total</span><span style="font-weight:800">Rp 263.900 / bulan</span></div>
+        <div class="small muted" style="margin-top:10px">Contoh — di aplikasi, langganan lu yang tampil di sini.</div>
+        <div style="margin-top:18px"><a class="btn" href="app/">Atur langganan →</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tanya" class="ask-section">
+    <div class="ask-grid">
+      <div class="reveal">
+        <span class="pill-compare" style="margin-top:0">Tanya AlfaSaku · Menjawab dari catatanmu sendiri</span>
+        <h2 style="font-size:clamp(36px,5vw,56px);letter-spacing:-0.04em;line-height:1.05;margin-top:16px">Tanya apa saja soal uangmu.</h2>
+        <p class="muted" style="margin-top:14px;max-width:520px;font-size:17px">Tanya AlfaSaku menjawab dari catatanmu sendiri. Agen menyiapkan rekap tahunan, laporan bulanan, atau daftar harta untuk SPT.</p>
+        <div class="small muted" style="margin-top:24px;font-weight:700">Coba tanya</div>
+        <div class="ask-suggest">
+          <button type="button" class="chip ask-demo" data-demo="kopi">Bulan lalu habis berapa buat kopi?</button>
+          <button type="button" class="chip ask-demo" data-demo="langganan">Langganan apa yang paling mahal?</button>
+        </div>
+        <div class="small muted" style="margin-top:16px">Contoh di samping — di aplikasi, jawabannya dihitung dari transaksimu sendiri, tanpa server.</div>
+      </div>
+      <div class="ask-panel reveal">
+        <div class="row"><strong>Tanya AlfaSaku</strong><span class="small muted">Hari ini, 09.41</span></div>
+        <div id="ask-demo-chat" style="margin-top:16px">
+          <div class="ask-bubble ask-user">Bulan lalu habis berapa buat kopi?</div>
+          <div class="ask-bubble ask-ai">Rp 412.000 dari 17 kali beli kopi di September. Itu 23% lebih banyak dari Agustus. Paling sering di Kopi Senja, 6 kali.
+            <div style="margin-top:12px">
+              <div class="bar-row"><div class="bar-label">☕ Kopi</div><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><div class="bar-val" style="color:#fff;background:#0A0A0A;border-radius:999px;padding:2px 8px">+23%</div></div>
+              <div class="bar-row"><div class="bar-label">Jul</div><div class="bar-track"><div class="bar-fill" style="width:72%"></div></div><div class="bar-val">Rp 298.000</div></div>
+              <div class="bar-row"><div class="bar-label">Agu</div><div class="bar-track"><div class="bar-fill" style="width:81%"></div></div><div class="bar-val">Rp 335.000</div></div>
+              <div class="bar-row"><div class="bar-label">Sep</div><div class="bar-track"><div class="bar-fill" style="width:100%"></div></div><div class="bar-val">Rp 412.000</div></div>
+            </div>
+          </div>
+          <div class="ask-bubble ask-ai">
+            <div style="font-weight:800">📅 Rekap tahunan 2026</div>
+            <div class="small muted">Agen · Selesai</div>
+            <div style="margin-top:8px;font-size:13px">1.284 transaksi · dikelompokkan per kategori</div>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <footer class="landing-footer">

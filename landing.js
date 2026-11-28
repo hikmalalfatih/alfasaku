@@ -104,6 +104,97 @@
     io.observe(band);
   })();
 
+  /* ---------- seksi "Satu angka": count-up + ketuk batang ---------- */
+  (function initOneNum() {
+    var totalEl = $('#one-num-total');
+    if (totalEl) {
+      var target = parseInt(totalEl.dataset.total || '1264000', 10);
+      var run = function () {
+        // countUp memakai prefix "Rp " polos; angka besar di sini pakai <small>Rp</small> di HTML,
+        // jadi jalankan tanpa prefix lalu biarkan <small> tetap di depan.
+        if (reduced) { totalEl.innerHTML = '<small>Rp&nbsp;</small>' + formatNum(target); return; }
+        if (totalEl._raf) cancelAnimationFrame(totalEl._raf);
+        var start = null;
+        (function frame(now) {
+          if (!start) start = now;
+          var p = Math.min((now - start) / 900, 1);
+          var e = 1 - Math.pow(1 - p, 3);
+          totalEl.innerHTML = '<small>Rp&nbsp;</small>' + formatNum(target * e);
+          if (p < 1) totalEl._raf = requestAnimationFrame(frame);
+        })(performance.now());
+      };
+      if (reduced || !('IntersectionObserver' in window)) { run(); } else {
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            if (en.isIntersecting) { run(); io.disconnect(); }
+          });
+        }, { threshold: 0.3 });
+        io.observe(totalEl);
+      }
+    }
+    var wealthEl = $('#wealth-total');
+    if (wealthEl) {
+      var wTarget = parseInt(wealthEl.dataset.total || '1912480000', 10);
+      var wRun = function () {
+        if (reduced) { wealthEl.innerHTML = '<small>Rp&nbsp;</small>' + formatNum(wTarget); return; }
+        if (wealthEl._raf) cancelAnimationFrame(wealthEl._raf);
+        var wStart = null;
+        (function wFrame(now) {
+          if (!wStart) wStart = now;
+          var p = Math.min((now - wStart) / 1100, 1);
+          var e = 1 - Math.pow(1 - p, 3);
+          wealthEl.innerHTML = '<small>Rp&nbsp;</small>' + formatNum(wTarget * e);
+          if (p < 1) wealthEl._raf = requestAnimationFrame(wFrame);
+        })(performance.now());
+      };
+      if (reduced || !('IntersectionObserver' in window)) { wRun(); } else {
+        var wIo = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            if (en.isIntersecting) { wRun(); wIo.disconnect(); }
+          });
+        }, { threshold: 0.3 });
+        wIo.observe(wealthEl);
+      }
+    }
+    var bars = $('#one-num-bars');
+    var detail = $('#one-num-detail');
+    var labels = $('#one-num-labels');
+    if (bars && detail) {
+      $all('button', bars).forEach(function (btn, i) {
+        btn.style.setProperty('--idx', i);
+        btn.addEventListener('click', function () {
+          $all('button', bars).forEach(function (b) { b.classList.remove('on'); });
+          btn.classList.add('on');
+          if (labels) $all('span', labels).forEach(function (s, j) { s.classList.toggle('on', j === i); });
+          detail.textContent = btn.dataset.day + ' · Rp ' + formatNum(parseInt(btn.dataset.amt || '0', 10)) + ' · rata-rata Rp203 rb/hari untuk 14 hari terakhir';
+        });
+      });
+    }
+  })();
+
+  /* ---------- seksi "Tanya": demo chat interaktif (contoh) ---------- */
+  (function initAskDemo() {
+    var chat = $('#ask-demo-chat');
+    if (!chat) return;
+    var kopiHtml = chat.innerHTML;
+    var langgananHtml =
+      '<div class="ask-bubble ask-user chat-in">Langganan apa yang paling mahal?</div>' +
+      '<div class="ask-bubble ask-ai chat-in">Yang paling mahal: <strong>Netflix — Rp 120.000 / bulan</strong>, tiap tanggal 18. Total semua langgananmu Rp 263.900 / bulan untuk 4 layanan.</div>' +
+      '<div class="ask-bubble ask-ai chat-in"><div style="font-weight:800">🧾 Langgananmu</div>' +
+      '<div class="small muted" style="margin-top:4px">Netflix Rp 120.000 · YouTube Premium Rp 69.000 · Spotify Rp 59.900 · iCloud+ Rp 15.000</div></div>';
+    $all('.ask-demo').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        $all('.ask-demo').forEach(function (b) { b.classList.remove('on'); });
+        btn.classList.add('on');
+        chat.innerHTML = btn.dataset.demo === 'langganan' ? langgananHtml : kopiHtml;
+        $all('.ask-bubble', chat).forEach(function (b, i) {
+          b.style.animationDelay = (i * 0.12) + 's';
+          b.classList.add('chat-in');
+        });
+      });
+    });
+  })();
+
   /* ---------- mockup hero: transaksi baru masuk berkala ---------- */
   var MOCK_POOL = [
     { ico: '🍜', name: 'Mie ayam', sub: 'Makan & Minum · Tunai', amt: 13000 },

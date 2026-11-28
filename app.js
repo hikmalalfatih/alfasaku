@@ -73,7 +73,9 @@
     txType: 'all',
     cats: [],
     wallets: [],
-    txs: []
+    txs: [],
+    assets: [],
+    subs: []
   };
 
   /* ---------- init ---------- */
@@ -98,6 +100,7 @@
       bindBudget();
       bindSettings();
       bindDrafts();
+      bindAsk();
       route();
       showView('dashboard');
       renderAll();
@@ -110,7 +113,9 @@
     return Promise.all([
       AlfaDB.allCats().then(function (c) { state.cats = c; }),
       AlfaDB.allWallets().then(function (w) { state.wallets = w; }),
-      AlfaDB.allTx().then(function (t) { state.txs = t; })
+      AlfaDB.allTx().then(function (t) { state.txs = t; }),
+      (AlfaDB.allAssets ? AlfaDB.allAssets() : Promise.resolve([])).then(function (a) { state.assets = a; }),
+      (AlfaDB.allSubs ? AlfaDB.allSubs() : Promise.resolve([])).then(function (s) { state.subs = s; })
     ]);
   }
 
@@ -188,11 +193,32 @@
     else if (diff > 0) { diffEl.textContent = 'Lebih banyak ' + fmtRp(diff) + ' dibanding bulan lalu (' + fmtRp(outPrev) + ').'; }
     else if (diff < 0) { diffEl.textContent = 'Lebih hemat ' + fmtRp(-diff) + ' dibanding bulan lalu (' + fmtRp(outPrev) + ').'; }
     else { diffEl.textContent = 'Sama persis dengan bulan lalu (' + fmtRp(outPrev) + ').'; }
+    /* pill banding bulan lalu + rata-rata per hari ("Satu angka") */
+    var pill = $('#dash-compare-pill');
+    if (pill) {
+      if (outPrev === 0 && out === 0) { pill.hidden = true; }
+      else if (outPrev > 0 && Math.abs(diff) <= 0.05 * outPrev) { pill.hidden = false; pill.textContent = '＝ Hampir sama dengan bulan lalu'; }
+      else if (diff > 0) { pill.hidden = false; pill.textContent = '↑ Lebih banyak ' + fmtShort(diff); }
+      else if (diff < 0) { pill.hidden = false; pill.textContent = '↓ Lebih hemat ' + fmtShort(-diff); }
+      else { pill.hidden = false; pill.textContent = '＝ Sama dengan bulan lalu'; }
+    }
+    var dim0 = daysInMonth(y, mo);
+    var isCur0 = m === monthKey(now);
+    var elapsed = isCur0 ? now.getDate() : dim0;
+    var avg = out > 0 ? Math.round(out / Math.max(elapsed, 1)) : 0;
+    var avgEl = $('#dash-avg'); if (avgEl) avgEl.textContent = fmtRp(avg) + ' / hari';
+    var avgEl2 = $('#dash-daily-avg'); if (avgEl2) avgEl2.textContent = fmtRp(avg) + ' / hari';
+    var sumEl = $('#dash-daily-summary');
+    if (sumEl) sumEl.textContent = out > 0
+      ? fmtRp(avg) + ' /hari untuk ' + elapsed + ' hari · ketuk satu batang untuk melihat transaksi hari itu.'
+      : 'Ketuk satu batang untuk melihat transaksi hari itu.';
 
     // anggaran + sisa aman per hari
     AlfaDB.getBudget(m).then(function (b) {
       var box = $('#dash-budget');
+      var safeEl = $('#dash-safe');
       if (!b || !b.amount) {
+        if (safeEl) safeEl.textContent = 'Belum ada anggaran';
         box.innerHTML = '<div class="muted small" style="margin-bottom:8px">Belum ada anggaran bulan ini.</div>' +
           '<button class="btn btn-ghost btn-sm" data-goto="budget">Pasang anggaran</button>';
         bindGoto(box);
@@ -204,6 +230,7 @@
       var daysLeft = isCurrent ? Math.max(dim - today + 1, 1) : 1;
       var remain = b.amount - out;
       var perDay = Math.max(Math.floor(remain / daysLeft), 0);
+      if (safeEl) safeEl.textContent = fmtRp(perDay) + ' / hari';
       var pct = Math.min(Math.round(out / b.amount * 100), 100);
       box.innerHTML =
         '<div class="row"><div><div class="small muted">Anggaran ' + monthName(m) + '</div>' +
@@ -226,6 +253,8 @@
     drawDailyChart(list, y, mo);
     renderCatBars(list);
     renderDayDetail();
+    renderWealth();
+    renderSubs();
   }
 
   function bindGoto(scope) {
@@ -369,6 +398,252 @@
   function bindTxRows(scope) {
     $all('.tx[data-txid]', scope).forEach(function (el) {
       el.addEventListener('click', function () { openEditTx(el.dataset.txid); });
+    });
+  }
+
+  /* ---------- kekayaan ---------- */
+  var ASSET_KINDS = { kas: 'Kas', investasi: 'Investasi', kripto: 'Kripto', emas: 'Emas', properti: 'Properti & aset', utang: 'Utang' };
+  var ASSET_COLORS = { kas: '#0A0A0A', investasi: '#6E6E73', kripto: '#A1A1A6', emas: '#D1D1D6', properti: '#EBEBEF' };
+  function assetNet() {
+    return state.assets.reduce(function (a, x) { return a + (x.kind === 'utang' ? -(Number(x.amount) || 0) : (Number(x.amount) || 0)); }, 0);
+  }
+  function renderWealth() {
+    var box = $('#wealth-box');
+    if (!box) return;
+    if (!state.assets.length) {
+      box.innerHTML = '<div class="small muted" style="margin-bottom:4px">Kekayaan bersih</div>' +
+        '<div style="font-weight:800;font-size:26px;letter-spacing:-0.02em">Rp 0</div>' +
+        '<div class="muted small" style="margin:8px 0 12px">Belum ada aset. Catat tabungan, investasi, kripto, emas, properti — dan utang, kalau ada.</div>' +
+        '<button class="btn btn-ghost btn-sm" data-add-asset>+ Tambah aset</button>';
+    } else {
+      var gross = state.assets.reduce(function (a, x) { return a + (x.kind === 'utang' ? 0 : (Number(x.amount) || 0)); }, 0);
+      var byKind = {};
+      state.assets.forEach(function (x) {
+        if (x.kind === 'utang') return;
+        byKind[x.kind] = (byKind[x.kind] || 0) + (Number(x.amount) || 0);
+      });
+      var segs = Object.keys(byKind).map(function (k) {
+        var pct = gross > 0 ? Math.round(byKind[k] / gross * 100) : 0;
+        return '<i style="width:' + pct + '%;background:' + (ASSET_COLORS[k] || '#6E6E73') + '"></i>';
+      }).join('');
+      var legend = Object.keys(byKind).map(function (k) {
+        var pct = gross > 0 ? Math.round(byKind[k] / gross * 100) : 0;
+        return '<span><i class="alloc-dot" style="background:' + (ASSET_COLORS[k] || '#6E6E73') + '"></i>' + esc(ASSET_KINDS[k] || k) + ' ' + pct + '%</span>';
+      }).join('');
+      var rows = state.assets.map(function (x) {
+        var amt = Number(x.amount) || 0;
+        return '<div class="set-row"><div><div class="t">' + esc(x.name || ASSET_KINDS[x.kind] || 'Aset') + '</div>' +
+          '<div class="d">' + esc(ASSET_KINDS[x.kind] || x.kind) + '</div></div>' +
+          '<div style="display:flex;gap:8px;align-items:center"><strong>' + (x.kind === 'utang' ? '−' : '') + fmtRp(amt) + '</strong>' +
+          '<button class="btn btn-ghost btn-sm" data-del-asset="' + esc(x.id) + '">Hapus</button></div></div>';
+      }).join('');
+      box.innerHTML = '<div class="small muted">Kekayaan bersih</div>' +
+        '<div style="font-weight:800;font-size:26px;letter-spacing:-0.02em;margin-top:2px">' + fmtRp(assetNet()) + '</div>' +
+        '<div class="small muted">' + state.assets.length + ' aset · harga pasar live belum tersedia, nilai diisi manual.</div>' +
+        (gross > 0 ? '<div class="alloc-bar">' + segs + '</div><div class="alloc-legend">' + legend + '</div>' : '') +
+        '<div style="margin-top:8px">' + rows + '</div>' +
+        '<button class="btn btn-ghost btn-sm" data-add-asset style="margin-top:12px">+ Tambah aset</button>';
+    }
+    $all('[data-add-asset]', box).forEach(function (b) { b.addEventListener('click', addAsset); });
+    $all('[data-del-asset]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Hapus aset ini?')) return;
+        AlfaDB.deleteAsset(b.dataset.delAsset).then(loadAll).then(function () { renderAll(); toast('Aset dihapus.'); });
+      });
+    });
+  }
+  function addAsset() {
+    var name = prompt('Nama aset (misal: Tabungan BCA, Saham BBCA, Emas 5gr):');
+    if (!name || !name.trim()) return;
+    var kind = (prompt('Jenis aset — ketik salah satu: kas / investasi / kripto / emas / properti / utang', 'kas') || 'kas').trim().toLowerCase();
+    if (!ASSET_KINDS[kind]) kind = 'kas';
+    var amt = parseAmount(prompt('Nilai saat ini (Rp):', ''));
+    if (!amt || amt <= 0) { toast('Isi nilai aset dulu.'); return; }
+    AlfaDB.saveAsset({ name: name.trim(), kind: kind, amount: amt }).then(loadAll).then(function () { renderAll(); toast('Aset ditambah.'); });
+  }
+
+  /* ---------- langganan ---------- */
+  var PRESET_SUBS = [
+    { name: 'Spotify', amount: 59900, day: 12 },
+    { name: 'Netflix', amount: 120000, day: 18 },
+    { name: 'iCloud+', amount: 15000, day: 21 },
+    { name: 'YouTube Premium', amount: 69000, day: 28 }
+  ];
+  function nextBillDate(sub) {
+    var now = new Date();
+    var y = now.getFullYear(), mo = now.getMonth();
+    var dim = daysInMonth(y, mo);
+    var d = Math.min(Number(sub.day) || 1, dim);
+    var dt = new Date(y, mo, d);
+    if (dt < new Date(now.getFullYear(), now.getMonth(), now.getDate())) {
+      var nm = mo + 1, ny = y;
+      if (nm > 11) { nm = 0; ny++; }
+      d = Math.min(Number(sub.day) || 1, daysInMonth(ny, nm));
+      dt = new Date(ny, nm, d);
+    }
+    return dt;
+  }
+  function renderSubs() {
+    var box = $('#subs-box');
+    if (!box) return;
+    var total = state.subs.reduce(function (a, s) { return a + (Number(s.amount) || 0); }, 0);
+    var sorted = state.subs.slice().sort(function (a, b) { return nextBillDate(a) - nextBillDate(b); });
+    var rows = sorted.map(function (s) {
+      var nb = nextBillDate(s);
+      var label = nb.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][nb.getMonth()];
+      return '<div class="sub-row"><div class="sub-ico">' + esc((s.name || '?').charAt(0).toUpperCase()) + '</div>' +
+        '<div class="sub-body"><div class="sub-name">' + esc(s.name) + '</div>' +
+        '<div class="sub-sub">Tiap tanggal ' + (Number(s.day) || 1) + ' · berikutnya ' + label + '</div></div>' +
+        '<div style="display:flex;gap:8px;align-items:center"><div class="sub-amt">' + fmtRp(s.amount) + '</div>' +
+        '<button class="btn btn-ghost btn-sm" data-del-sub="' + esc(s.id) + '">Hapus</button></div></div>';
+    }).join('');
+    var presets = PRESET_SUBS.map(function (p, i) {
+      var exists = state.subs.some(function (s) { return (s.name || '').toLowerCase() === p.name.toLowerCase(); });
+      return '<button type="button" class="chip" data-preset-sub="' + i + '"' + (exists ? ' disabled style="opacity:.45"' : '') + '>' + esc(p.name) + ' · ' + fmtShort(p.amount) + '</button>';
+    }).join('');
+    box.innerHTML = (state.subs.length
+      ? rows + '<div class="row" style="margin-top:14px"><span style="font-weight:800">Total</span><span style="font-weight:800">' + fmtRp(total) + ' / bulan</span></div>'
+      : '<div class="muted small" style="margin-bottom:8px">Belum ada langganan. Tambah dari layanan siap pakai di bawah, atau langganan lain.</div>') +
+      '<div class="sub-presets">' + presets + '</div>' +
+      '<button class="btn btn-ghost btn-sm" data-add-sub style="margin-top:12px">+ Langganan lain</button>';
+    $all('[data-preset-sub]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = PRESET_SUBS[parseInt(b.dataset.presetSub, 10)];
+        if (!p) return;
+        AlfaDB.saveSub({ name: p.name, amount: p.amount, day: p.day }).then(loadAll).then(function () { renderAll(); toast(p.name + ' ditambah: ' + fmtRp(p.amount) + '/bulan.'); });
+      });
+    });
+    $all('[data-add-sub]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var name = prompt('Nama langganan (misal: Disney+ Hotstar):');
+        if (!name || !name.trim()) return;
+        var amt = parseAmount(prompt('Biaya per bulan (Rp):', ''));
+        if (!amt || amt <= 0) { toast('Isi biaya dulu.'); return; }
+        var day = parseInt(prompt('Tanggal tagihan tiap bulan (1-31):', '1') || '1', 10);
+        if (!(day >= 1 && day <= 31)) day = 1;
+        AlfaDB.saveSub({ name: name.trim(), amount: amt, day: day }).then(loadAll).then(function () { renderAll(); toast('Langganan ditambah.'); });
+      });
+    });
+    $all('[data-del-sub]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (!confirm('Hapus langganan ini?')) return;
+        AlfaDB.deleteSub(b.dataset.delSub).then(loadAll).then(function () { renderAll(); toast('Langganan dihapus.'); });
+      });
+    });
+  }
+
+  /* ---------- Tanya AlfaSaku: jawab dari data sendiri, lokal ---------- */
+  function monthShort(m) {
+    return ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][parseInt(m.slice(5, 7), 10) - 1] + ' ' + m.slice(0, 4);
+  }
+  function askAnswer(q) {
+    var ql = (q || '').toLowerCase();
+    var now = new Date();
+    var cur = monthKey(now);
+    var prev = monthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+    var prev2 = monthKey(new Date(now.getFullYear(), now.getMonth() - 2, 1));
+    var ym = q.match(/(20\d\d)/);
+    function txInMonth(m, fn) {
+      return state.txs.filter(function (t) { return (t.date || '').slice(0, 7) === m && (!fn || fn(t)); });
+    }
+    function sumOut(list) { return sumBy(list, 'out'); }
+    if (ql.indexOf('kopi') > -1) {
+      var isKopi = function (t) { return catOf(t.cat).name.toLowerCase().indexOf('kopi') > -1 || (t.note || '').toLowerCase().indexOf('kopi') > -1; };
+      var a = txInMonth(prev, isKopi), b = txInMonth(prev2, isKopi);
+      var sa = sumOut(a), sb = sumOut(b);
+      var counts = {};
+      a.forEach(function (t) { var k = t.note || catOf(t.cat).name; counts[k] = (counts[k] || 0) + 1; });
+      var top = Object.keys(counts).sort(function (x, y) { return counts[y] - counts[x]; })[0];
+      var pct = sb > 0 ? Math.round((sa - sb) / sb * 100) : 0;
+      var months3 = [prev2, prev, cur].map(function (m) { return { m: m, amt: sumOut(txInMonth(m, isKopi)) }; });
+      var max3 = Math.max.apply(null, months3.map(function (x) { return x.amt; }).concat([1]));
+      var bars = months3.map(function (x) {
+        return '<div class="bar-row"><div class="bar-label">' + monthShort(x.m) + '</div>' +
+          '<div class="bar-track"><div class="bar-fill" style="width:' + Math.round(x.amt / max3 * 100) + '%"></div></div>' +
+          '<div class="bar-val">' + fmtShort(x.amt) + '</div></div>';
+      }).join('');
+      return '<strong>' + fmtRp(sa) + '</strong> dari <strong>' + a.length + ' kali</strong> beli kopi di ' + monthShort(prev) + '.' +
+        (sb > 0 ? ' Itu <strong>' + Math.abs(pct) + '% ' + (pct >= 0 ? 'lebih banyak' : 'lebih hemat') + '</strong> dari ' + monthShort(prev2) + '.' : '') +
+        (top ? ' Paling sering di <strong>' + esc(top) + '</strong>, ' + counts[top] + ' kali.' : '') + bars;
+    }
+    if (ql.indexOf('langganan') > -1 && (ql.indexOf('mahal') > -1 || ql.indexOf('paling') > -1)) {
+      if (!state.subs.length) return 'Belum ada langganan yang tercatat. Tambah dulu di bagian Langganan di atas.';
+      var topSub = state.subs.slice().sort(function (x, y) { return y.amount - x.amount; })[0];
+      return 'Yang paling mahal: <strong>' + esc(topSub.name) + ' — ' + fmtRp(topSub.amount) + ' / bulan</strong>, tiap tanggal ' + topSub.day + '. Total semua langgananmu ' + fmtRp(state.subs.reduce(function (a, s) { return a + (Number(s.amount) || 0); }, 0)) + ' / bulan.';
+    }
+    if (ql.indexOf('langganan') > -1) {
+      if (!state.subs.length) return 'Belum ada langganan yang tercatat.';
+      var tot = state.subs.reduce(function (a, s) { return a + (Number(s.amount) || 0); }, 0);
+      var nx = state.subs.slice().sort(function (x, y) { return nextBillDate(x) - nextBillDate(y); })[0];
+      return 'Total langgananmu <strong>' + fmtRp(tot) + ' / bulan</strong> untuk ' + state.subs.length + ' layanan. Tagihan berikutnya: <strong>' + esc(nx.name) + '</strong> (' + fmtRp(nx.amount) + ').';
+    }
+    if (ql.indexOf('rekap tahun') > -1 || ql.indexOf('rekap tahunan') > -1) {
+      var yr = ym ? ym[1] : String(now.getFullYear());
+      var list = state.txs.filter(function (t) { return (t.date || '').slice(0, 4) === yr; });
+      var byCat = {};
+      list.forEach(function (t) { if (t.type === 'out') byCat[t.cat] = (byCat[t.cat] || 0) + (Number(t.amount) || 0); });
+      var topCat = Object.keys(byCat).sort(function (x, y) { return byCat[y] - byCat[x]; })[0];
+      return '<strong>Rekap tahunan ' + yr + '</strong> — ' + list.length + ' transaksi. Keluar ' + fmtRp(sumOut(list)) + ', masuk +' + fmtRp(sumBy(list, 'in')) + '.' +
+        (topCat ? ' Kategori terbesar: <strong>' + esc(catOf(topCat).name) + ' (' + fmtRp(byCat[topCat]) + ')</strong>.' : ' Belum ada pengeluaran tercatat tahun ini.');
+    }
+    if (ql.indexOf('bulan ini') > -1) {
+      var o = sumOut(txInMonth(cur));
+      return 'Bulan ini (' + monthShort(cur) + ') kamu sudah habis <strong>' + fmtRp(o) + '</strong>.';
+    }
+    if (ql.indexOf('bulan lalu') > -1) {
+      var o2 = sumOut(txInMonth(prev));
+      return 'Bulan lalu (' + monthShort(prev) + ') kamu habis <strong>' + fmtRp(o2) + '</strong>.';
+    }
+    if (ql.indexOf('paling banyak') > -1 || ql.indexOf('paling boros') > -1 || ql.indexOf('paling besar') > -1) {
+      var byC = {};
+      txInMonth(cur).forEach(function (t) { if (t.type === 'out') byC[t.cat] = (byC[t.cat] || 0) + (Number(t.amount) || 0); });
+      var tk = Object.keys(byC).sort(function (x, y) { return byC[y] - byC[x]; })[0];
+      if (!tk) return 'Belum ada pengeluaran bulan ini.';
+      return 'Bulan ini paling banyak habis buat <strong>' + esc(catOf(tk).name) + ': ' + fmtRp(byC[tk]) + '</strong>.';
+    }
+    if (ql.indexOf('anggaran') > -1 || ql.indexOf('sisa aman') > -1) {
+      var spent = sumOut(txInMonth(cur));
+      return AlfaDB.getBudget(cur).then(function (bb) {
+        if (!bb || !bb.amount) return 'Belum ada anggaran bulan ini. Pasang dulu di bagian Anggaran — nanti aku bisa hitung sisa aman per harimu.';
+        var dim = daysInMonth(now.getFullYear(), now.getMonth());
+        var left = Math.max(dim - now.getDate() + 1, 1);
+        var perDay = Math.max(Math.floor((bb.amount - spent) / left), 0);
+        return 'Anggaran ' + monthShort(cur) + ': ' + fmtRp(bb.amount) + ', terpakai ' + fmtRp(spent) + ', sisa ' + fmtRp(bb.amount - spent) + '. Sisa aman per hari: <strong>' + fmtRp(perDay) + ' / hari</strong>.';
+      });
+    }
+    if (ql.indexOf('kekayaan') > -1 || ql.indexOf('aset') > -1 || ql.indexOf('total harta') > -1) {
+      return 'Kekayaan bersihmu sekarang <strong>' + fmtRp(assetNet()) + '</strong> dari ' + state.assets.length + ' aset yang tercatat.';
+    }
+    return 'Aku bisa jawab dari catatanmu sendiri. Coba tanya: "Bulan lalu habis berapa buat kopi?", "Langganan apa yang paling mahal?", "Bulan ini habis berapa?", atau "Rekap tahunan 2026".';
+  }
+  function addChat(role, html) {
+    var box = $('#ask-chat');
+    if (!box) return;
+    var div = document.createElement('div');
+    div.className = 'ask-bubble chat-in ' + (role === 'user' ? 'ask-user' : 'ask-ai');
+    div.innerHTML = html;
+    box.appendChild(div);
+  }
+  function bindAsk() {
+    var form = $('#ask-form');
+    if (!form) return;
+    addChat('ai', 'Halo! Tanya apa saja soal uangmu — misal pengeluaran kopi bulan lalu, atau langganan paling mahal.');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var input = $('#ask-input');
+      var q = (input.value || '').trim();
+      if (!q) return;
+      addChat('user', esc(q));
+      input.value = '';
+      var ans = askAnswer(q);
+      if (ans && ans.then) { ans.then(function (a) { addChat('ai', a || 'Belum ada datanya.'); }); }
+      else addChat('ai', ans);
+    });
+    $all('#ask-chips .chip').forEach(function (ch) {
+      ch.addEventListener('click', function () {
+        addChat('user', esc(ch.dataset.q));
+        addChat('ai', askAnswer(ch.dataset.q));
+      });
     });
   }
 
