@@ -483,6 +483,22 @@
     }
     return dt;
   }
+  /* Logo asli layanan (file lokal icons/brands/) — langganan yang tidak
+     dikenal tetap pakai huruf pertama seperti dulu. */
+  var BRAND_LOGOS = {
+    'spotify': '../icons/brands/spotify.svg',
+    'netflix': '../icons/brands/netflix.svg',
+    'icloud': '../icons/brands/icloud.svg',
+    'icloud+': '../icons/brands/icloud.svg',
+    'youtube': '../icons/brands/youtube.svg',
+    'youtube premium': '../icons/brands/youtube.svg'
+  };
+  function brandLogo(name) { return BRAND_LOGOS[(name || '').toLowerCase().trim()] || null; }
+  function subIco(s) {
+    var l = brandLogo(s.name);
+    if (l) return '<div class="sub-ico"><img src="' + l + '" alt="' + esc(s.name) + '"></div>';
+    return '<div class="sub-ico">' + esc((s.name || '?').charAt(0).toUpperCase()) + '</div>';
+  }
   function renderSubs() {
     var box = $('#subs-box');
     if (!box) return;
@@ -491,7 +507,7 @@
     var rows = sorted.map(function (s) {
       var nb = nextBillDate(s);
       var label = nb.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][nb.getMonth()];
-      return '<div class="sub-row"><div class="sub-ico">' + esc((s.name || '?').charAt(0).toUpperCase()) + '</div>' +
+      return '<div class="sub-row">' + subIco(s) +
         '<div class="sub-body"><div class="sub-name">' + esc(s.name) + '</div>' +
         '<div class="sub-sub">Tiap tanggal ' + (Number(s.day) || 1) + ' · berikutnya ' + label + '</div></div>' +
         '<div style="display:flex;gap:8px;align-items:center"><div class="sub-amt">' + fmtRp(s.amount) + '</div>' +
@@ -499,7 +515,8 @@
     }).join('');
     var presets = PRESET_SUBS.map(function (p, i) {
       var exists = state.subs.some(function (s) { return (s.name || '').toLowerCase() === p.name.toLowerCase(); });
-      return '<button type="button" class="chip" data-preset-sub="' + i + '"' + (exists ? ' disabled style="opacity:.45"' : '') + '>' + esc(p.name) + ' · ' + fmtShort(p.amount) + '</button>';
+      var pl = brandLogo(p.name);
+      return '<button type="button" class="chip" data-preset-sub="' + i + '"' + (exists ? ' disabled style="opacity:.45"' : '') + '>' + (pl ? '<img class="sub-logo-sm" src="' + pl + '" alt="">' : '') + esc(p.name) + ' · ' + fmtShort(p.amount) + '</button>';
     }).join('');
     box.innerHTML = (state.subs.length
       ? rows + '<div class="row" style="margin-top:14px"><span style="font-weight:800">Total</span><span style="font-weight:800">' + fmtRp(total) + ' / bulan</span></div>'

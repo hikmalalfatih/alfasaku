@@ -445,6 +445,9 @@ html { overflow-x: clip; }
 .sub-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .sub-row:last-child { border-bottom: none; }
 .sub-ico { width: 40px; height: 40px; flex: none; border-radius: 12px; background: #fff; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; }
+.sub-ico img { width: 26px; height: 26px; object-fit: contain; display: block; }
+.sub-logo-sm { width: 18px; height: 18px; object-fit: contain; vertical-align: -3px; margin-right: 2px; }
+.brand-logo-inline { width: 22px; height: 22px; object-fit: contain; vertical-align: -4px; }
 .sub-body { flex: 1; min-width: 0; }
 .sub-name { font-weight: 800; font-size: 15px; }
 .sub-sub { font-size: 13px; color: var(--muted); margin-top: 1px; }
