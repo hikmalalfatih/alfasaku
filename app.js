@@ -106,6 +106,7 @@
       showView('dashboard');
       renderAll();
       if (window.DriveBackup) DriveBackup.maybeAutoBackup();
+      if (window.MarketPrices) refreshMarketPrices(false).then(function (changed) { if (changed) renderAll(); });
     }).catch(function (e) {
       document.body.innerHTML = '<div style="padding:40px 20px;font-family:sans-serif"><h1>' + esc(appName()) + '</h1><p>Browser ini tidak mendukung IndexedDB. Coba Chrome atau Safari terbaru.</p><p style="color:#666">' + esc(e && e.message || e) + '</p></div>';
     });
@@ -475,6 +476,40 @@
   function assetNet() {
     return state.assets.reduce(function (a, x) { return a + (x.kind === 'utang' ? -(Number(x.amount) || 0) : (Number(x.amount) || 0)); }, 0);
   }
+  // Nilai aset berkode (BTC/ETH/...) dihitung ulang dari harga pasar;
+  // hasil hitung disimpan ke amount supaya assetNet() tetap jalan offline.
+  function refreshMarketPrices(force) {
+    if (!window.MarketPrices) return Promise.resolve(false);
+    var linked = state.assets.filter(function (x) { return x.symbol && Number(x.qty) > 0; });
+    if (!linked.length) return Promise.resolve(false);
+    return MarketPrices.getPrices({ force: !!force }).then(function (res) {
+      state.pricesAt = res.at;
+      state.pricesStale = !!res.stale;
+      var jobs = [];
+      linked.forEach(function (x) {
+        var p = res.prices[x.symbol];
+        if (!p || !p.idr) return;
+        var val = Math.round((Number(x.qty) || 0) * p.idr);
+        if (val !== (Number(x.amount) || 0)) { x.amount = val; jobs.push(AlfaDB.saveAsset(x)); }
+      });
+      return Promise.all(jobs).then(function () { return jobs.length > 0; });
+    }).catch(function () { return false; });
+  }
+  function assetSub(x) {
+    var base = esc(ASSET_KINDS[x.kind] || x.kind);
+    if (x.symbol && Number(x.qty) > 0) {
+      var qtyTxt = (window.MarketPrices ? MarketPrices.fmtQty(x.qty) : String(x.qty)) + ' ' + esc(x.symbol);
+      if (window.MarketPrices) {
+        var p = MarketPrices.priceFor(x.symbol);
+        var unit = p ? fmtRp(p.idr) : fmtRp(Math.round((Number(x.amount) || 0) / Number(x.qty)));
+        var chg = (p && p.chg !== null && p.chg !== undefined)
+          ? ' · ' + (p.chg >= 0 ? '▲ ' : '▼ ') + Math.abs(p.chg).toFixed(1).replace('.', ',') + '% (24j)' : '';
+        return base + ' · ' + qtyTxt + ' × ' + unit + chg;
+      }
+      return base + ' · ' + qtyTxt;
+    }
+    return base;
+  }
   function renderWealth() {
     var box = $('#wealth-box');
     if (!box) return;
@@ -501,18 +536,35 @@
       var rows = state.assets.map(function (x) {
         var amt = Number(x.amount) || 0;
         return '<div class="set-row"><div><div class="t">' + esc(x.name || ASSET_KINDS[x.kind] || 'Aset') + '</div>' +
-          '<div class="d">' + esc(ASSET_KINDS[x.kind] || x.kind) + '</div></div>' +
+          '<div class="d">' + assetSub(x) + '</div></div>' +
           '<div style="display:flex;gap:8px;align-items:center"><strong>' + (x.kind === 'utang' ? '−' : '') + fmtRp(amt) + '</strong>' +
           '<button class="btn btn-ghost btn-sm" data-del-asset="' + esc(x.id) + '">Hapus</button></div></div>';
       }).join('');
+      var linked = state.assets.filter(function (x) { return x.symbol && Number(x.qty) > 0; });
+      var priceNote;
+      if (linked.length) {
+        var at = window.MarketPrices && MarketPrices.cacheAt();
+        priceNote = 'Harga live CoinGecko' + (at ? ' · diperbarui ' + new Date(at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB' : ' · belum diperbarui') + (state.pricesStale ? ' (harga terakhir tersimpan)' : '') + '.';
+      } else {
+        priceNote = 'Tambah aset kripto/emas dengan kode BTC, ETH, SOL, USDT, atau PAXG supaya nilainya ikut harga pasar.';
+      }
       box.innerHTML = '<div class="small muted">Kekayaan bersih</div>' +
         '<div style="font-weight:800;font-size:26px;letter-spacing:-0.02em;margin-top:2px">' + fmtRp(assetNet()) + '</div>' +
-        '<div class="small muted">' + state.assets.length + ' aset · harga pasar live belum tersedia, nilai diisi manual.</div>' +
+        '<div class="small muted">' + state.assets.length + ' aset · ' + esc(priceNote) + '</div>' +
         (gross > 0 ? '<div class="alloc-bar">' + segs + '</div><div class="alloc-legend">' + legend + '</div>' : '') +
         '<div style="margin-top:8px">' + rows + '</div>' +
-        '<button class="btn btn-ghost btn-sm" data-add-asset style="margin-top:12px">+ Tambah aset</button>';
+        '<button class="btn btn-ghost btn-sm" data-add-asset style="margin-top:12px">+ Tambah aset</button>' +
+        (linked.length ? '<button class="btn btn-ghost btn-sm" data-refresh-prices style="margin-top:12px;margin-left:8px">Perbarui harga</button>' : '');
     }
     $all('[data-add-asset]', box).forEach(function (b) { b.addEventListener('click', addAsset); });
+    $all('[data-refresh-prices]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true;
+        b.textContent = 'Memperbarui…';
+        refreshMarketPrices(true).then(loadAll).then(function () { renderAll(); toast('Harga diperbarui.'); })
+          .catch(function () { renderAll(); toast('Harga belum bisa diambil. Periksa internet.'); });
+      });
+    });
     $all('[data-del-asset]', box).forEach(function (b) {
       b.addEventListener('click', function () {
         if (!confirm('Hapus aset ini?')) return;
@@ -525,6 +577,33 @@
     if (!name || !name.trim()) return;
     var kind = (prompt('Jenis aset — ketik salah satu: kas / investasi / kripto / emas / properti / utang', 'kas') || 'kas').trim().toLowerCase();
     if (!ASSET_KINDS[kind]) kind = 'kas';
+    // Aset kripto/emas bisa ikut harga pasar: minta kode + jumlah, bukan nominal.
+    var symbol = '';
+    if ((kind === 'kripto' || kind === 'emas') && window.MarketPrices) {
+      var code = (prompt('Harga pasar? Ketik kode (BTC / ETH / SOL / USDT / PAXG) atau kosongkan untuk harga manual:', '') || '').trim().toUpperCase();
+      if (code && MarketPrices.SYMBOLS[code]) symbol = code;
+      else if (code) toast('Kode ' + code + ' belum didukung. Pakai harga manual.');
+    }
+    if (symbol) {
+      var qtyRaw = (prompt('Jumlah ' + symbol + ' (misal: 0,05):', '') || '').trim().replace(',', '.');
+      var qty = parseFloat(qtyRaw);
+      if (!qty || qty <= 0) { toast('Isi jumlah aset dulu.'); return; }
+      MarketPrices.getPrices({}).then(function (res) {
+        var p = res.prices[symbol];
+        var amt = p ? Math.round(qty * p.idr) : 0;
+        return AlfaDB.saveAsset({ name: name.trim(), kind: kind, symbol: symbol, qty: qty, amount: amt });
+      }).then(loadAll).then(function () {
+        renderAll();
+        toast('Aset ditambah. Nilainya ikut harga pasar.');
+      }).catch(function () {
+        // Offline: simpan dulu dengan nilai 0, terisi saat harga tersedia.
+        AlfaDB.saveAsset({ name: name.trim(), kind: kind, symbol: symbol, qty: qty, amount: 0 }).then(loadAll).then(function () {
+          renderAll();
+          toast('Aset ditambah. Harga belum bisa diambil — nilainya terisi saat online.');
+        });
+      });
+      return;
+    }
     var amt = parseAmount(prompt('Nilai saat ini (Rp):', ''));
     if (!amt || amt <= 0) { toast('Isi nilai aset dulu.'); return; }
     AlfaDB.saveAsset({ name: name.trim(), kind: kind, amount: amt }).then(loadAll).then(function () { renderAll(); toast('Aset ditambah.'); });
@@ -1670,6 +1749,7 @@
   window.AlfaApp = {
     state: state, loadAll: loadAll, renderAll: renderAll,
     fmtRp: fmtRp, parseAmount: parseAmount,
+    refreshMarketPrices: refreshMarketPrices,
     parseVoiceSentence: parseVoiceSentence, parseIdWords: parseIdWords
   };
 })();
