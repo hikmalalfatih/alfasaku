@@ -1561,10 +1561,15 @@
       $('#gmail-progress').textContent = '';
       btn.disabled = false;
       btn.textContent = 'Sync Gmail';
-      renderAll();
-      if (!res.checked) { toast('Tidak ada email pembayaran baru.'); return; }
-      toast('Dicek ' + res.checked + ' email: ' + res.added.length + ' tercatat, ' + res.drafts.length + ' masuk Draft.' + (res.skipped ? ' ' + res.skipped + ' bukan pembayaran, dilewati.' : ''));
-      if (res.drafts.length) showView('tx'), switchTxTab('drafts');
+      // Sync menulis langsung ke IndexedDB; muat ulang state dulu supaya
+      // transaksi baru langsung tampil — renderAll() saja memakai state lama
+      // di memori (bug: transaksi Gmail baru tidak muncul sampai reload).
+      loadAll().then(function () {
+        renderAll();
+        if (!res.checked) { toast('Tidak ada email pembayaran baru.'); return; }
+        toast('Dicek ' + res.checked + ' email: ' + res.added.length + ' tercatat, ' + res.drafts.length + ' masuk Draft.' + (res.skipped ? ' ' + res.skipped + ' bukan pembayaran, dilewati.' : ''));
+        if (res.drafts.length) showView('tx'), switchTxTab('drafts');
+      });
     }).catch(function (e) {
       btn.disabled = false;
       btn.textContent = 'Sync Gmail';
