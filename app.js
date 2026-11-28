@@ -104,9 +104,12 @@
       bindAsk();
       route();
       showView('dashboard');
-      renderAll();
-      if (window.DriveBackup) DriveBackup.maybeAutoBackup();
-      if (window.MarketPrices) refreshMarketPrices(false).then(function (changed) { if (changed) renderAll(); });
+      autoChargeSubs().then(function (charged) {
+        renderAll();
+        if (charged.length) toast('Langganan tercatat otomatis: ' + charged.join(', ') + '.');
+        if (window.DriveBackup) DriveBackup.maybeAutoBackup();
+        if (window.MarketPrices) refreshMarketPrices(false).then(function (changed) { if (changed) renderAll(); });
+      });
     }).catch(function (e) {
       document.body.innerHTML = '<div style="padding:40px 20px;font-family:sans-serif"><h1>' + esc(appName()) + '</h1><p>Browser ini tidak mendukung IndexedDB. Coba Chrome atau Safari terbaru.</p><p style="color:#666">' + esc(e && e.message || e) + '</p></div>';
     });
@@ -646,6 +649,44 @@
     if (l) return '<div class="sub-ico"><img src="' + l + '" alt="' + esc(s.name) + '"></div>';
     return '<div class="sub-ico">' + esc((s.name || '?').charAt(0).toUpperCase()) + '</div>';
   }
+  /* ---------- Langganan auto-catat: tiap tanggal tagihan, catat sekali/bulan ---------- */
+  function subDueDate(sub, y, mo) {
+    var d = Math.min(Number(sub.day) || 1, daysInMonth(y, mo));
+    return new Date(y, mo, d);
+  }
+  function autoChargeSubs() {
+    var now = new Date();
+    var y = now.getFullYear(), mo = now.getMonth();
+    var cur = monthKey(now);
+    var today = new Date(y, mo, now.getDate());
+    var jobs = [];
+    var charged = [];
+    state.subs.forEach(function (s) {
+      if (s.auto === false) return; // dimatikan manual
+      if (s.lastCharged === cur) return; // sudah tercatat bulan ini
+      var due = subDueDate(s, y, mo);
+      if (due > today) return; // belum jatuh tempo
+      var dueStr = due.getFullYear() + '-' + ('0' + (due.getMonth() + 1)).slice(-2) + '-' + ('0' + due.getDate()).slice(-2);
+      var amt = Number(s.amount) || 0;
+      if (!amt) return;
+      var dupe = state.txs.some(function (t) {
+        return t.type === 'out' && (t.date || '').slice(0, 7) === cur && Number(t.amount) === amt && t.cat === 'tagihan' &&
+          (((t.note || '').toLowerCase().indexOf((s.name || '').toLowerCase()) > -1) || t.date === dueStr);
+      });
+      var ns = {}; for (var k in s) ns[k] = s[k];
+      ns.lastCharged = cur;
+      s.lastCharged = cur;
+      if (dupe) { jobs.push(AlfaDB.saveSub(ns)); return; } // sudah ada catatan manual bulan ini — tandai saja
+      var wId = s.wallet || (state.wallets[0] && state.wallets[0].id) || 'tunai';
+      var tx = { type: 'out', cat: 'tagihan', wallet: wId, amount: amt, note: s.name + ' (langganan)', date: dueStr };
+      jobs.push(AlfaDB.addTx(tx).then(function (saved) {
+        state.txs.push(saved);
+        charged.push(s.name + ' ' + fmtRp(amt));
+        return AlfaDB.saveSub(ns);
+      }));
+    });
+    return Promise.all(jobs).then(function () { return charged; });
+  }
   function renderSubs() {
     var box = $('#subs-box');
     if (!box) return;
@@ -654,10 +695,17 @@
     var rows = sorted.map(function (s) {
       var nb = nextBillDate(s);
       var label = nb.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][nb.getMonth()];
+      var wName = s.wallet ? walletOf(s.wallet).name : (state.wallets[0] ? state.wallets[0].name : 'Tunai');
+      var autoOn = s.auto !== false;
+      var subInfo = 'Tiap tanggal ' + (Number(s.day) || 1) + ' · berikutnya ' + label +
+        (autoOn ? ' · Auto via ' + wName : ' · Auto mati') +
+        (s.lastCharged ? ' · tercatat ' + monthShort(s.lastCharged) : '');
       return '<div class="sub-row">' + subIco(s) +
         '<div class="sub-body"><div class="sub-name">' + esc(s.name) + '</div>' +
-        '<div class="sub-sub">Tiap tanggal ' + (Number(s.day) || 1) + ' · berikutnya ' + label + '</div></div>' +
+        '<div class="sub-sub">' + esc(subInfo) + '</div></div>' +
         '<div style="display:flex;gap:8px;align-items:center"><div class="sub-amt">' + fmtRp(s.amount) + '</div>' +
+        '<button class="btn btn-ghost btn-sm" data-sub-wallet="' + esc(s.id) + '">Dompet</button>' +
+        '<button class="btn btn-ghost btn-sm" data-sub-auto="' + esc(s.id) + '">' + (autoOn ? 'Auto ✓' : 'Auto ✗') + '</button>' +
         '<button class="btn btn-ghost btn-sm" data-del-sub="' + esc(s.id) + '">Hapus</button></div></div>';
     }).join('');
     var presets = PRESET_SUBS.map(function (p, i) {
@@ -692,6 +740,30 @@
       b.addEventListener('click', function () {
         if (!confirm('Hapus langganan ini?')) return;
         AlfaDB.deleteSub(b.dataset.delSub).then(loadAll).then(function () { renderAll(); toast('Langganan dihapus.'); });
+      });
+    });
+    $all('[data-sub-auto]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var s = state.subs.filter(function (x) { return x.id === b.dataset.subAuto; })[0];
+        if (!s) return;
+        var ns = {}; for (var k in s) ns[k] = s[k];
+        ns.auto = s.auto === false ? true : false;
+        AlfaDB.saveSub(ns).then(loadAll).then(function () { renderAll(); toast(s.name + ': auto-catat ' + (ns.auto ? 'aktif.' : 'mati.')); });
+      });
+    });
+    $all('[data-sub-wallet]', box).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var s = state.subs.filter(function (x) { return x.id === b.dataset.subWallet; })[0];
+        if (!s) return;
+        var names = state.wallets.map(function (w) { return w.name; }).join(', ');
+        var cur = s.wallet ? walletOf(s.wallet).name : (state.wallets[0] ? state.wallets[0].name : 'Tunai');
+        var ans = prompt('Dompet untuk tagihan ' + s.name + ' — ketik salah satu: ' + names, cur);
+        if (!ans) return;
+        var w = state.wallets.filter(function (x) { return x.name.toLowerCase() === ans.trim().toLowerCase(); })[0];
+        if (!w) { toast('Dompet tidak ketemu.'); return; }
+        var ns = {}; for (var k in s) ns[k] = s[k];
+        ns.wallet = w.id;
+        AlfaDB.saveSub(ns).then(loadAll).then(function () { renderAll(); toast(s.name + ' ditagih via ' + w.name + '.'); });
       });
     });
   }
@@ -1832,7 +1904,7 @@
   // ekspos untuk QA otomatis
   window.AlfaApp = {
     state: state, loadAll: loadAll, renderAll: renderAll,
-    fmtRp: fmtRp, parseAmount: parseAmount,
+    fmtRp: fmtRp, parseAmount: parseAmount, autoChargeSubs: autoChargeSubs,
     refreshMarketPrices: refreshMarketPrices,
     parseVoiceSentence: parseVoiceSentence, parseIdWords: parseIdWords
   };
