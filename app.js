@@ -113,7 +113,7 @@
   function loadAll() {
     return Promise.all([
       AlfaDB.allCats().then(function (c) { state.cats = c; }),
-      AlfaDB.allWallets().then(function (w) { state.wallets = w; }),
+      AlfaDB.allWallets().then(function (w) { state.wallets = w; return migrateWalletKinds(); }),
       AlfaDB.allTx().then(function (t) { state.txs = t; }),
       (AlfaDB.allAssets ? AlfaDB.allAssets() : Promise.resolve([])).then(function (a) { state.assets = a; }),
       (AlfaDB.allSubs ? AlfaDB.allSubs() : Promise.resolve([])).then(function (s) { state.subs = s; })
@@ -175,6 +175,47 @@
   function walletOf(id) {
     var w = state.wallets.find(function (x) { return x.id === id; });
     return w || { id: id, name: id };
+  }
+
+  // Jenis dompet: bank | ewallet | tunai | lain.
+  // BUG 28 Nov 2026: tambah dompet dulu cuma tanya nama lewat prompt() lalu
+  // hardcode kind 'lain' — DANA dll selalu tersimpan sebagai "lain" dan tidak
+  // bisa diubah karena baris dompet cuma punya tombol Hapus. Perbaikan:
+  // tambah/ubah dompet sekarang pakai sheet dgn pilihan kategori + tebakan
+  // otomatis dari nama, dan baris dompet punya tombol Ubah.
+  var WALLET_KINDS = [
+    { id: 'bank', label: 'Bank' },
+    { id: 'ewallet', label: 'E-wallet' },
+    { id: 'tunai', label: 'Tunai' },
+    { id: 'lain', label: 'Lain' }
+  ];
+  function guessWalletKind(name) {
+    var n = (name || '').trim().toLowerCase();
+    if (!n) return 'lain';
+    if (['dana', 'ovo', 'gopay', 'go-pay', 'shopeepay', 'shopee pay', 'linkaja'].indexOf(n) > -1) return 'ewallet';
+    if (['bca', 'bri', 'mandiri', 'livin', 'bni', 'cimb', 'danamon', 'permata', 'btn', 'mega', 'bsi', 'jago', 'blu', 'seabank'].indexOf(n) > -1) return 'bank';
+    if (n === 'tunai' || n === 'cash') return 'tunai';
+    return 'lain';
+  }
+  function kindLabel(kind) {
+    var k = WALLET_KINDS.filter(function (x) { return x.id === kind; })[0];
+    return k ? k.label : (kind || 'Lain');
+  }
+  // Migrasi sekali jalan: dompet yang dulu tersimpan paksa 'lain' padahal
+  // namanya merek yang jelas (mis. DANA) diperbaiki kategorinya otomatis.
+  // Hanya menyentuh kind 'lain'/kosong; pilihan user yang sengaja tidak diubah.
+  function migrateWalletKinds() {
+    return AlfaDB.kvGet('wallet-kind-fix-v1').then(function (done) {
+      if (done) return;
+      var fixes = state.wallets.filter(function (w) {
+        return (!w.kind || w.kind === 'lain') && guessWalletKind(w.name) !== 'lain';
+      });
+      var saves = fixes.map(function (w) {
+        w.kind = guessWalletKind(w.name);
+        return AlfaDB.saveWallet(w);
+      });
+      return Promise.all(saves).then(function () { return AlfaDB.kvSet('wallet-kind-fix-v1', '1'); });
+    });
   }
 
   /* ---------- dashboard ---------- */
@@ -1136,6 +1177,53 @@
     $('#sheet-backdrop').classList.remove('on');
   }
 
+  // Sheet tambah/ubah dompet: nama + pilihan kategori (chip). Kategori
+  // otomatis mengikuti tebakan dari nama selama user belum memilih manual.
+  function openWalletSheet(w) {
+    var isEdit = !!w;
+    var selKind = isEdit ? (w.kind || 'lain') : 'lain';
+    var manualKind = false;
+    openSheet(
+      '<h2>' + (isEdit ? 'Ubah Dompet' : 'Tambah Dompet') + '</h2>' +
+      '<div class="field"><label>Nama dompet</label><input id="wl-name" class="input" placeholder="misal: DANA, BRI" value="' + esc(isEdit ? w.name : '') + '"></div>' +
+      '<div class="field"><label>Kategori</label><div class="chips" id="wl-kinds">' +
+        WALLET_KINDS.map(function (k) {
+          return '<button type="button" class="chip' + (k.id === selKind ? ' on' : '') + '" data-kind="' + k.id + '">' + k.label + '</button>';
+        }).join('') +
+      '</div></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="btn btn-block" id="wl-save">Simpan</button></div>'
+    );
+    var nameInput = $('#wl-name');
+    function paintKinds() {
+      $all('#wl-kinds .chip').forEach(function (ch) {
+        ch.classList.toggle('on', ch.dataset.kind === selKind);
+      });
+    }
+    nameInput.addEventListener('input', function () {
+      if (manualKind) return;
+      selKind = guessWalletKind(nameInput.value);
+      paintKinds();
+    });
+    $all('#wl-kinds .chip').forEach(function (ch) {
+      ch.addEventListener('click', function () {
+        selKind = ch.dataset.kind;
+        manualKind = true;
+        paintKinds();
+      });
+    });
+    $('#wl-save').addEventListener('click', function () {
+      var name = nameInput.value.trim();
+      if (!name) { toast('Isi nama dompet dulu.'); return; }
+      var data = { name: name, kind: selKind };
+      if (isEdit) data.id = w.id;
+      AlfaDB.saveWallet(data).then(loadAll).then(function () {
+        renderAll(); closeSheet();
+        toast(isEdit ? 'Dompet diubah.' : 'Dompet ditambah.');
+      });
+    });
+    nameInput.focus();
+  }
+
   /* ---------- anggaran ---------- */
   function bindBudget() {
     $('#budget-form').addEventListener('submit', function (e) {
@@ -1273,11 +1361,7 @@
     }
     $('#btn-import').addEventListener('click', function () { $('#import-file').click(); });
     $('#import-file').addEventListener('change', importCsv);
-    $('#btn-add-wallet').addEventListener('click', function () {
-      var name = prompt('Nama dompet baru (misal: DANA, BRI):');
-      if (!name || !name.trim()) return;
-      AlfaDB.saveWallet({ name: name.trim(), kind: 'lain' }).then(loadAll).then(function () { renderAll(); toast('Dompet ditambah.'); });
-    });
+    $('#btn-add-wallet').addEventListener('click', function () { openWalletSheet(null); });
     $('#btn-add-cat').addEventListener('click', function () {
       var name = prompt('Nama kategori baru:');
       if (!name || !name.trim()) return;
@@ -1296,9 +1380,16 @@
   function renderSettings() {
     // dompet
     $('#wallet-list').innerHTML = state.wallets.map(function (w) {
-      return '<div class="set-row"><div><div class="t">' + esc(w.name) + '</div><div class="d">' + esc(w.kind || '') + '</div></div>' +
-        '<button class="btn btn-ghost btn-sm" data-del-wallet="' + esc(w.id) + '">Hapus</button></div>';
+      return '<div class="set-row"><div><div class="t">' + esc(w.name) + '</div><div class="d">' + esc(kindLabel(w.kind)) + '</div></div>' +
+        '<div style="display:flex;gap:6px"><button class="btn btn-ghost btn-sm" data-edit-wallet="' + esc(w.id) + '">Ubah</button>' +
+        '<button class="btn btn-ghost btn-sm" data-del-wallet="' + esc(w.id) + '">Hapus</button></div></div>';
     }).join('');
+    $all('[data-edit-wallet]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var w = state.wallets.find(function (x) { return x.id === b.dataset.editWallet; });
+        if (w) openWalletSheet(w);
+      });
+    });
     $all('[data-del-wallet]').forEach(function (b) {
       b.addEventListener('click', function () {
         if (!confirm('Hapus dompet ini? Transaksi yang memakai dompet ini tetap tersimpan.')) return;
