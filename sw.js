@@ -2,7 +2,7 @@
    ALFAKU — service worker
    App-shell cache + navigasi network-first dengan
    fallback shell offline + aset ber-hash cache-first.
-   Nama cache internal: alfasaku-shell-v16 (naik tiap ada perubahan file shell —
+   Nama cache internal: alfasaku-shell-v17 (naik tiap ada perubahan file shell —
    wajib, karena aset disajikan cache-first: tanpa ganti nama cache,
    browser akan terus menyajikan styles.css/app.js lama dari cache
    service worker walau file di server sudah baru dan walau pengguna
@@ -10,7 +10,7 @@
    ============================================================ */
 importScripts('share-lib.js');
 
-var SHELL_CACHE = 'alfasaku-shell-v16';
+var SHELL_CACHE = 'alfasaku-shell-v17';
 var SHARED_CACHE = 'alfasaku-shared';
 // Base path dihitung dari scope registrasi service worker — berakhiran '/'.
 // Di Vercel (root): scope = origin + '/'. Di GitHub Pages project:

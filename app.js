@@ -750,6 +750,97 @@
       return '<strong>Rekap tahunan ' + yr + '</strong> — ' + list.length + ' transaksi. Keluar ' + fmtRp(sumOut(list)) + ', masuk +' + fmtRp(sumBy(list, 'in')) + '.' +
         (topCat ? ' Kategori terbesar: <strong>' + esc(catOf(topCat).name) + ' (' + fmtRp(byCat[topCat]) + ')</strong>.' : ' Belum ada pengeluaran tercatat tahun ini.');
     }
+    if (ql.indexOf('spt') > -1 || ql.indexOf('daftar harta') > -1 || ql.indexOf('laporan harta') > -1) {
+      if (!state.assets.length) return 'Belum ada aset yang tercatat. Tambah dulu di bagian Kekayaan — nanti daftar hartanya bisa dipakai untuk SPT.';
+      var lines = state.assets.map(function (x) {
+        return '<div class="bar-row"><div class="bar-label">' + esc(x.name) + '</div><div class="bar-val">' + (x.kind === 'utang' ? '−' : '') + fmtRp(Number(x.amount) || 0) + '</div></div>';
+      }).join('');
+      var gross = state.assets.reduce(function (a, x) { return a + (x.kind === 'utang' ? 0 : (Number(x.amount) || 0)); }, 0);
+      var debt = state.assets.reduce(function (a, x) { return a + (x.kind === 'utang' ? (Number(x.amount) || 0) : 0); }, 0);
+      return '<strong>Daftar harta untuk SPT</strong> — ' + state.assets.length + ' aset tercatat.' + lines +
+        '<div class="bar-row"><div class="bar-label">Total harta</div><div class="bar-val">' + fmtRp(gross) + '</div></div>' +
+        (debt > 0 ? '<div class="bar-row"><div class="bar-label">Total utang</div><div class="bar-val">−' + fmtRp(debt) + '</div></div>' : '') +
+        '<div class="bar-row"><div class="bar-label">Kekayaan bersih</div><div class="bar-val"><strong>' + fmtRp(assetNet()) + '</strong></div></div>' +
+        '<div class="small muted">Nilai aset kripto/emas mengikuti harga pasar terakhir yang tersimpan. Cek lagi sebelum dipakai di SPT.</div>';
+    }
+    if (ql.indexOf('saldo') > -1) {
+      if (!state.wallets.length) return 'Belum ada dompet yang tercatat.';
+      var wq = state.wallets.filter(function (w) { return ql.indexOf(w.name.toLowerCase()) > -1; })[0];
+      function wBal(id) {
+        return state.txs.reduce(function (a, t) {
+          if (t.wallet !== id) return a;
+          return a + (t.type === 'in' ? (Number(t.amount) || 0) : -(Number(t.amount) || 0));
+        }, 0);
+      }
+      if (wq) {
+        var wn = state.txs.filter(function (t) { return t.wallet === wq.id; }).length;
+        return 'Saldo <strong>' + esc(wq.name) + ': ' + fmtRp(wBal(wq.id)) + '</strong> (dihitung dari ' + wn + ' transaksi tercatat).';
+      }
+      var rows = state.wallets.map(function (w) {
+        return '<div class="bar-row"><div class="bar-label">' + esc(w.name) + '</div><div class="bar-val">' + fmtRp(wBal(w.id)) + '</div></div>';
+      }).join('');
+      var totW = state.wallets.reduce(function (a, w) { return a + wBal(w.id); }, 0);
+      return '<strong>Saldo semua dompet: ' + fmtRp(totW) + '</strong> (dihitung dari transaksi yang tercatat).' + rows;
+    }
+    if (ql.indexOf('pemasukan') > -1 || ql.indexOf('penghasilan') > -1 || ql.indexOf('uang masuk') > -1 || (ql.indexOf('gaji') > -1 && ql.indexOf('bulan') > -1)) {
+      var mIn = ql.indexOf('bulan lalu') > -1 ? prev : cur;
+      var isGaji = ql.indexOf('gaji') > -1;
+      var inList = txInMonth(mIn, isGaji ? function (t) { return t.cat === 'gaji'; } : null).filter(function (t) { return t.type === 'in'; });
+      var totIn = inList.reduce(function (a, t) { return a + (Number(t.amount) || 0); }, 0);
+      if (!inList.length) return 'Belum ada pemasukan tercatat di ' + monthShort(mIn) + '.';
+      var byIn = {};
+      inList.forEach(function (t) { byIn[t.cat] = (byIn[t.cat] || 0) + (Number(t.amount) || 0); });
+      var topIn = Object.keys(byIn).sort(function (x, y) { return byIn[y] - byIn[x]; })[0];
+      return 'Pemasukan ' + monthShort(mIn) + ': <strong>+' + fmtRp(totIn) + '</strong> dari ' + inList.length + ' pemasukan.' +
+        (topIn ? ' Terbesar dari <strong>' + esc(catOf(topIn).name) + ' (' + fmtRp(byIn[topIn]) + ')</strong>.' : '');
+    }
+    if (ql.indexOf('hari ini') > -1) {
+      var dd = now.getDate(), mm = now.getMonth() + 1;
+      var today = now.getFullYear() + '-' + (mm < 10 ? '0' : '') + mm + '-' + (dd < 10 ? '0' : '') + dd;
+      var tList = state.txs.filter(function (t) { return t.date === today; });
+      var oT = sumOut(tList), iT = sumBy(tList, 'in');
+      if (!tList.length) return 'Hari ini belum ada transaksi yang tercatat.';
+      return 'Hari ini kamu habis <strong>' + fmtRp(oT) + '</strong> dari ' + tList.filter(function (t) { return t.type === 'out'; }).length + ' pengeluaran' + (iT > 0 ? ', pemasukan +' + fmtRp(iT) : '') + '.';
+    }
+    if (ql.indexOf('banding') > -1 || ql.indexOf('lebih boros') > -1 || ql.indexOf('lebih hemat') > -1) {
+      var oc = sumOut(txInMonth(cur)), op = sumOut(txInMonth(prev));
+      if (op <= 0) return 'Bulan ini kamu habis ' + fmtRp(oc) + '. Bulan lalu belum ada pengeluaran tercatat, jadi belum bisa dibandingkan.';
+      var dp = Math.round((oc - op) / op * 100);
+      return monthShort(cur) + ' kamu habis <strong>' + fmtRp(oc) + '</strong>, vs ' + monthShort(prev) + ' ' + fmtRp(op) + ' — <strong>' + Math.abs(dp) + '% ' + (dp >= 0 ? 'lebih boros' : 'lebih hemat') + '</strong>.';
+    }
+    if (ql.indexOf('transaksi terbesar') > -1 || ql.indexOf('paling mahal') > -1) {
+      var outs = txInMonth(cur).filter(function (t) { return t.type === 'out'; });
+      if (!outs.length) return 'Belum ada pengeluaran bulan ini.';
+      var big = outs.slice().sort(function (x, y) { return (Number(y.amount) || 0) - (Number(x.amount) || 0); })[0];
+      return 'Pengeluaran terbesar bulan ini: <strong>' + esc(big.note || catOf(big.cat).name) + ' — ' + fmtRp(Number(big.amount) || 0) + '</strong> (' + esc(catOf(big.cat).name) + ', ' + esc(walletOf(big.wallet).name) + ', ' + esc(big.date || '') + ').';
+    }
+    if (ql.indexOf('paling banyak') > -1 || ql.indexOf('paling boros') > -1 || ql.indexOf('paling besar') > -1) {
+      var mTop = ql.indexOf('bulan lalu') > -1 ? prev : cur;
+      var byC = {};
+      txInMonth(mTop).forEach(function (t) { if (t.type === 'out') byC[t.cat] = (byC[t.cat] || 0) + (Number(t.amount) || 0); });
+      var tk = Object.keys(byC).sort(function (x, y) { return byC[y] - byC[x]; })[0];
+      if (!tk) return 'Belum ada pengeluaran di ' + monthShort(mTop) + '.';
+      return monthShort(mTop) + ' paling banyak habis buat <strong>' + esc(catOf(tk).name) + ': ' + fmtRp(byC[tk]) + '</strong>.';
+    }
+    var CAT_WORDS = { makan: ['makan', 'minum', 'kuliner'], transport: ['transport', 'bensin', 'parkir', 'ojek', 'bbm'], belanja: ['belanja'], tagihan: ['tagihan'], pulsa: ['pulsa', 'internet', 'kuota'], hiburan: ['hiburan', 'nonton', 'game'], kesehatan: ['kesehatan', 'obat', 'dokter'], servis: ['servis', 'sparepart', 'bengkel'], jualan: ['jualan', 'dagangan'], transfer: ['transfer masuk'] };
+    var hitCat = null;
+    if (ql.indexOf('servis') > -1 && ql.indexOf('hp') > -1) { hitCat = 'servis-masuk'; }
+    else {
+      Object.keys(CAT_WORDS).some(function (id) {
+        var hit = CAT_WORDS[id].some(function (w) { return ql.indexOf(w) > -1; });
+        if (hit) { hitCat = id; return true; }
+        return false;
+      });
+    }
+    if (hitCat) {
+      var mCat = ql.indexOf('bulan lalu') > -1 ? prev : cur;
+      var cList = txInMonth(mCat, function (t) { return t.cat === hitCat; });
+      var cIsIn = catOf(hitCat).type === 'in';
+      var cSum = cIsIn ? sumBy(cList, 'in') : sumOut(cList);
+      var cN = cList.filter(function (t) { return t.type === (cIsIn ? 'in' : 'out'); }).length;
+      if (!cN) return 'Belum ada ' + (cIsIn ? 'pemasukan' : 'pengeluaran') + ' buat ' + esc(catOf(hitCat).name) + ' di ' + monthShort(mCat) + '.';
+      return monthShort(mCat) + ' buat <strong>' + esc(catOf(hitCat).name) + '</strong> ' + (cIsIn ? 'masuk +' : 'habis ') + '<strong>' + fmtRp(cSum) + '</strong> dari ' + cN + ' transaksi.';
+    }
     if (ql.indexOf('bulan ini') > -1) {
       var o = sumOut(txInMonth(cur));
       return 'Bulan ini (' + monthShort(cur) + ') kamu sudah habis <strong>' + fmtRp(o) + '</strong>.';
@@ -757,13 +848,6 @@
     if (ql.indexOf('bulan lalu') > -1) {
       var o2 = sumOut(txInMonth(prev));
       return 'Bulan lalu (' + monthShort(prev) + ') kamu habis <strong>' + fmtRp(o2) + '</strong>.';
-    }
-    if (ql.indexOf('paling banyak') > -1 || ql.indexOf('paling boros') > -1 || ql.indexOf('paling besar') > -1) {
-      var byC = {};
-      txInMonth(cur).forEach(function (t) { if (t.type === 'out') byC[t.cat] = (byC[t.cat] || 0) + (Number(t.amount) || 0); });
-      var tk = Object.keys(byC).sort(function (x, y) { return byC[y] - byC[x]; })[0];
-      if (!tk) return 'Belum ada pengeluaran bulan ini.';
-      return 'Bulan ini paling banyak habis buat <strong>' + esc(catOf(tk).name) + ': ' + fmtRp(byC[tk]) + '</strong>.';
     }
     if (ql.indexOf('anggaran') > -1 || ql.indexOf('sisa aman') > -1) {
       var spent = sumOut(txInMonth(cur));
@@ -778,7 +862,7 @@
     if (ql.indexOf('kekayaan') > -1 || ql.indexOf('aset') > -1 || ql.indexOf('total harta') > -1) {
       return 'Kekayaan bersihmu sekarang <strong>' + fmtRp(assetNet()) + '</strong> dari ' + state.assets.length + ' aset yang tercatat.';
     }
-    return 'Aku bisa jawab dari catatanmu sendiri. Coba tanya: "Bulan lalu habis berapa buat kopi?", "Langganan apa yang paling mahal?", "Bulan ini habis berapa?", atau "Rekap tahunan 2026".';
+    return 'Aku bisa jawab dari catatanmu sendiri. Coba tanya: "Bulan lalu habis berapa buat kopi?", "Pemasukan bulan ini berapa?", "Saldo GoPay berapa?", "Hari ini habis berapa?", atau "Daftar harta untuk SPT".';
   }
   function addChat(role, html) {
     var box = $('#ask-chat');
@@ -791,7 +875,7 @@
   function bindAsk() {
     var form = $('#ask-form');
     if (!form) return;
-    addChat('ai', 'Halo! Tanya apa saja soal uangmu — misal pengeluaran kopi bulan lalu, atau langganan paling mahal.');
+    addChat('ai', 'Halo! Tanya apa saja soal uangmu — kopi bulan lalu, pemasukan bulan ini, saldo dompet, atau daftar harta buat SPT.');
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var input = $('#ask-input');
