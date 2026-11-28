@@ -331,8 +331,7 @@
     e.preventDefault();
     deferredPrompt = e;
   });
-  var installBtn = $('#btn-install');
-  if (installBtn) {
+  $all('[data-install]').forEach(function (installBtn) {
     installBtn.addEventListener('click', function () {
       if (deferredPrompt) {
         deferredPrompt.prompt();
@@ -341,5 +340,5 @@
         toast('Di Chrome Android: menu ⋮ → Instal aplikasi. Di iPhone: Bagikan → Tambah ke Layar Utama.');
       }
     });
-  }
+  });
 })();

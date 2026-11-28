@@ -25,6 +25,26 @@
     /permata/i, /bsi\.co\.id/i, /blu\.co\.id/i
   ];
 
+  // Kata yang menandai email pembayaran. "berhasil" saja TIDAK cukup —
+  // "Lamaranmu berhasil dikirim" (Jobstreet) dan newsletter saham bukan
+  // pembayaran, tapi lolos query Gmail karena mengandung kata "berhasil".
+  var PAYMENT_WORDS = /pembayaran|dibayar|bayar|transfer|qris|top.?up|isi saldo|tagihan|terima dana|ditarik|penarikan|pembelian|transaksi berhasil|pembayaran berhasil|payment received|paid/i;
+
+  function isKnownSender(text) {
+    var t = text || '';
+    return KNOWN_SENDERS.some(function (re) { return re.test(t); });
+  }
+  function hasPaymentWord(text) {
+    return PAYMENT_WORDS.test(text || '');
+  }
+  // Gerbang pembayaran: pengirim dikenal, ATAU ada nominal + kata pembayaran.
+  // Dipakai sync (agar newsletter/lamaran/promo tidak jadi draft) dan
+  // migrasi bersih-bersih draft Gmail lama di app.js.
+  function isPaymentLike(from, subject, body, amount) {
+    if (isKnownSender(from)) return true;
+    return !!(amount && hasPaymentWord((subject || '') + ' ' + (body || '')));
+  }
+
   function configured() {
     var c = window.ALFA_CONFIG && window.ALFA_CONFIG.GOOGLE_CLIENT_ID;
     return !!(c && c.indexOf('apps.googleusercontent.com') > -1);
@@ -237,6 +257,7 @@
     if (known) score += 0.2;
     r.confidence = score;
     r.knownSender = known;
+    r.paymentLike = isPaymentLike(from, subject, text, r.amount);
     return r;
   }
 
@@ -250,7 +271,9 @@
       seen.forEach(function (id) { seenSet[id] = true; });
       return AlfaDB.kvGet('gmail.lastSync').then(function (lastSync) {
         var after = lastSync ? Math.floor(lastSync / 1000) : Math.floor(Date.now() / 1000) - 30 * 24 * 3600;
-        var q = encodeURIComponent('(pembayaran OR berhasil OR transaksi OR QRIS OR transfer) after:' + after);
+        // -category:promotions: newsletter/promo hampir selalu masuk tab
+        // Promotions; email pembayaran (bank/e-wallet) tidak.
+        var q = encodeURIComponent('(pembayaran OR berhasil OR transaksi OR QRIS OR transfer) -category:promotions after:' + after);
         progress('Mengambil daftar email pembayaran…');
         return api('/messages?maxResults=50&q=' + q).then(function (list) {
           var msgs = (list.messages || []).filter(function (m) { return !seenSet[m.id]; });
@@ -265,11 +288,14 @@
             });
           });
           return chain.then(function () {
-            var added = [], drafts = [];
+            var added = [], drafts = [], skipped = 0;
             var saveChain = Promise.resolve();
             results.forEach(function (r) {
               saveChain = saveChain.then(function () {
                 seen.push(r.messageId);
+                // Bukan email pembayaran (newsletter, lamaran, promo):
+                // lewati, tapi tetap tandai seen agar tidak diperiksa lagi.
+                if (!r.paymentLike) { skipped++; return; }
                 if (r.amount && r.confidence >= 0.8 && r.merchant) {
                   return AlfaDB.addTx({
                     amount: r.amount, type: r.type, cat: guessCat(r.merchant),
@@ -294,7 +320,7 @@
               return AlfaDB.kvSet('gmail.seen', keep).then(function () {
                 return AlfaDB.kvSet('gmail.lastSync', Date.now());
               }).then(function () {
-                return { checked: msgs.length, added: added, drafts: drafts, results: results };
+                return { checked: msgs.length, added: added, drafts: drafts, skipped: skipped, results: results };
               });
             });
           });
@@ -317,6 +343,9 @@
     configured: configured,
     sync: sync,
     parseMessage: parseMessage,   // diekspos untuk unit test
+    isKnownSender: isKnownSender,
+    hasPaymentWord: hasPaymentWord,
+    isPaymentLike: isPaymentLike,
     signOut: function () { accessToken = null; }
   };
 })();

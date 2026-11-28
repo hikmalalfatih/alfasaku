@@ -117,7 +117,7 @@
       AlfaDB.allTx().then(function (t) { state.txs = t; }),
       (AlfaDB.allAssets ? AlfaDB.allAssets() : Promise.resolve([])).then(function (a) { state.assets = a; }),
       (AlfaDB.allSubs ? AlfaDB.allSubs() : Promise.resolve([])).then(function (s) { state.subs = s; })
-    ]);
+    ]).then(function () { return cleanupGmailDrafts(); });
   }
 
   function route() {
@@ -215,6 +215,28 @@
         return AlfaDB.saveWallet(w);
       });
       return Promise.all(saves).then(function () { return AlfaDB.kvSet('wallet-kind-fix-v1', '1'); });
+    });
+  }
+  // Bersih-bersih sekali jalan (28 Nov 2026): sync Gmail pertama menarik
+  // 23 draft sampah (newsletter, lamaran kerja, promo) karena query Gmail
+  // mengandung "berhasil" dan parser belum punya gerbang pembayaran.
+  // Hapus draft Gmail lama yang tidak lolos gerbang: tanpa nominal dan
+  // tanpa pengirim/kata pembayaran. Draft suara/share tidak disentuh.
+  function cleanupGmailDrafts() {
+    if (!window.GmailSync || !GmailSync.isKnownSender || !GmailSync.hasPaymentWord) return Promise.resolve();
+    return AlfaDB.kvGet('gmail-draft-cleanup-v1').then(function (done) {
+      if (done) return;
+      return AlfaDB.allDrafts().then(function (ds) {
+        var junk = ds.filter(function (d) {
+          if (d.source !== 'gmail') return false;
+          var text = (d.raw || '') + ' ' + (d.merchant || '') + ' ' + (d.note || '');
+          if (GmailSync.isKnownSender(text)) return false;
+          if (d.amount > 0 && GmailSync.hasPaymentWord(text)) return false;
+          return true;
+        });
+        var dels = junk.map(function (d) { return AlfaDB.deleteDraft(d.id); });
+        return Promise.all(dels).then(function () { return AlfaDB.kvSet('gmail-draft-cleanup-v1', '1'); });
+      });
     });
   }
 
@@ -1263,17 +1285,25 @@
       if (!ds.length) { box.innerHTML = '<div class="card card-soft" style="text-align:center;color:var(--muted)">Tidak ada draft. Draft muncul dari Sync Gmail, Share struk, atau Catat pakai suara.</div>'; return; }
       box.innerHTML = ds.map(function (d) {
         return '<div class="card" style="margin-bottom:10px">' +
-          '<div class="row"><div style="font-weight:800">' + esc(d.merchant || d.raw || 'Transaksi') + '</div>' +
+          '<div class="row" style="flex-wrap:wrap"><div style="font-weight:800">' + esc(d.merchant || d.raw || 'Transaksi') + '</div>' +
           '<span class="badge">' + esc(d.source || 'draft') + '</span></div>' +
           '<div class="muted small" style="margin:4px 0 10px">' + esc(d.date || '') + (d.cat ? ' · ' + esc(catOf(d.cat).name) : '') + (d.wallet ? ' · ' + esc(walletOf(d.wallet).name) : '') + ' · ' + esc(d.raw || '') + '</div>' +
-          '<div class="row"><div style="font-weight:800;font-size:18px">' + (d.amount ? fmtRp(d.amount) : 'Nominal belum yakin') + '</div>' +
-          '<div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" data-draft-edit="' + esc(d.id) + '">Perbaiki</button>' +
+          '<div class="row" style="flex-wrap:wrap"><div style="font-weight:800;font-size:18px">' + (d.amount ? fmtRp(d.amount) : 'Nominal belum yakin') + '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-ghost btn-sm" data-draft-edit="' + esc(d.id) + '">Perbaiki</button>' +
           '<button class="btn btn-sm" data-draft-ok="' + esc(d.id) + '">Simpan</button>' +
           '<button class="btn btn-danger btn-sm" data-draft-del="' + esc(d.id) + '">Buang</button></div></div></div>';
       }).join('');
-      if (ds.length > 1) box.innerHTML = '<button class="btn btn-block" id="btn-draft-save-all" style="margin-bottom:10px">Simpan semua (' + ds.length + ' draf)</button>' + box.innerHTML;
+      if (ds.length > 1) box.innerHTML = '<button class="btn btn-block" id="btn-draft-save-all" style="margin-bottom:10px">Simpan semua (' + ds.length + ' draf)</button>' +
+        '<button class="btn btn-ghost btn-block" id="btn-draft-del-all" style="margin-bottom:10px">Buang semua draft</button>' + box.innerHTML;
       var sa = $('#btn-draft-save-all');
       if (sa) sa.addEventListener('click', confirmAllDrafts);
+      var da = $('#btn-draft-del-all');
+      if (da) da.addEventListener('click', function () {
+        if (!confirm('Buang SEMUA draft (' + ds.length + ')? Tindakan ini tidak bisa dibatalkan.')) return;
+        var chain = Promise.resolve();
+        ds.forEach(function (d) { chain = chain.then(function () { return AlfaDB.deleteDraft(d.id); }); });
+        chain.then(loadAll).then(function () { renderAll(); updateDraftBadge(); toast('Semua draft dibuang.'); });
+      });
       $all('[data-draft-ok]', box).forEach(function (btn) {
         btn.addEventListener('click', function () { confirmDraft(btn.dataset.draftOk); });
       });
@@ -1533,7 +1563,7 @@
       btn.textContent = 'Sync Gmail';
       renderAll();
       if (!res.checked) { toast('Tidak ada email pembayaran baru.'); return; }
-      toast('Dicek ' + res.checked + ' email: ' + res.added.length + ' tercatat, ' + res.drafts.length + ' masuk Draft.');
+      toast('Dicek ' + res.checked + ' email: ' + res.added.length + ' tercatat, ' + res.drafts.length + ' masuk Draft.' + (res.skipped ? ' ' + res.skipped + ' bukan pembayaran, dilewati.' : ''));
       if (res.drafts.length) showView('tx'), switchTxTab('drafts');
     }).catch(function (e) {
       btn.disabled = false;

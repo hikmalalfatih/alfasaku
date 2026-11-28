@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <title>AlfaSaku — Kamu bayar. AlfaSaku yang mencatat.</title>
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <div class="landing-wrap">
@@ -251,13 +251,30 @@
     </div>
   </section>
 
+  <section id="penutup" class="dark-band closing reveal">
+    <div class="dark-band-in">
+      <h2>Mulai dari satu catatan.</h2>
+      <p>Sedikit demi sedikit, lama-lama jadi bukit. Biar AlfaSaku yang menghitung.</p>
+      <div class="closing-cta">
+        <a class="btn btn-light" href="app/">Mulai gratis</a>
+        <button class="btn btn-dim" type="button" data-install>Pasang di ponsel</button>
+      </div>
+      <div class="goal-card" aria-label="Contoh target tabungan">
+        <div class="goal-top"><span class="goal-coin">Rp</span><span class="goal-name">Tabungan</span><span class="goal-pct">20%</span></div>
+        <div class="goal-bar"><i style="width:20%"></i></div>
+        <div class="goal-nums">Rp 250.000 / Rp 1.250.000</div>
+      </div>
+      <div class="goal-note">Contoh — di aplikasi, target tabunganmu yang tampil di sini.</div>
+    </div>
+  </section>
+
   <footer class="landing-footer">
     <span data-app-name>AlfaSaku</span> — gratis selamanya, tanpa akun, tanpa server. Datamu tersimpan di perangkatmu sendiri, bukan di server kami.
   </footer>
 </div>
 
 <div class="sticky-cta" id="sticky-cta">
-  <button class="btn btn-ghost" id="btn-install" type="button">📲 Pasang di ponsel</button>
+  <button class="btn btn-ghost" id="btn-install" type="button" data-install>📲 Pasang di ponsel</button>
   <a class="btn" href="app/">Mulai gratis</a>
 </div>
 <div class="toast" id="toast"></div>
