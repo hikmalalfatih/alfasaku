@@ -168,10 +168,25 @@ img { max-width: 100%; display: block; }
 /* ---------- layout app ---------- */
 .app-wrap { max-width: var(--maxw); margin: 0 auto; padding: 0 var(--gutter) 120px; }
 .app-header {
+  position: -webkit-sticky;
   position: sticky; top: 0; z-index: 40;
   background: rgba(255,255,255,.96); backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
+/* toolbar Transaksi (cari + filter) nempel di bawah header saat scroll */
+.tx-toolbar { position: -webkit-sticky; position: sticky; top: 59px; z-index: 30; background: var(--bg); margin: 0 calc(-1 * var(--gutter)); padding: 12px var(--gutter) 10px; border-bottom: 1px solid var(--line); }
+.tx-filter-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
+#tx-type { flex: 1 1 260px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#tx-type::-webkit-scrollbar { display: none; }
+#tx-type button { flex: none; }
+#tx-month { flex: 1 1 140px; min-width: 0; }
+/* suara: indikator rekaman (hitam, sesuai palet) + preview draf */
+.voice-rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); margin-right: 6px; animation: recPulse 1s ease-in-out infinite; vertical-align: 1px; }
+@keyframes recPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .3; transform: scale(.7); } }
+#btn-voice-start.recording { background: var(--ink); color: #fff; }
+#btn-voice-start[hidden], #btn-voice-stop[hidden] { display: none; }
+.voice-preview-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.voice-preview-row:last-child { border-bottom: none; }
 .app-header-in { max-width: var(--maxw); margin: 0 auto; padding: 14px var(--gutter); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .logo { font-weight: 800; font-size: 19px; letter-spacing: -0.03em; display: flex; align-items: center; gap: 9px; text-decoration: none; }
 .logo img { width: 30px; height: 30px; border-radius: 8px; }

@@ -9,7 +9,7 @@
 <link rel="manifest" href="../manifest.webmanifest">
 <link rel="icon" href="../icons/icon-192.png">
 <title>AlfaSaku — Catat uangmu. Gratis selamanya.</title>
-<link rel="stylesheet" href="../styles.css?v=5">
+<link rel="stylesheet" href="../styles.css?v=6">
 </head>
 <body>
 <header class="app-header">
@@ -83,6 +83,18 @@
   <section class="view" id="view-add">
     <h1>Catat</h1>
     <p class="muted small">Satu transaksi, lima detik.</p>
+    <div class="card" id="voice-card" style="margin-top:16px">
+      <div class="row"><div style="font-weight:800">🎙️ Catat pakai suara</div><span class="badge">Bahasa ID</span></div>
+      <p class="small muted" style="margin:6px 0 10px">Ucapkan pengeluaranmu — misal “kopi 25rb dan parkir goceng”. Bisa juga ketik kalimatnya di bawah, lalu buat draf.</p>
+      <textarea id="voice-text" class="input" rows="2" placeholder="Ketik di sini, atau ketuk Bicara lalu ucapkan…"></textarea>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button type="button" class="btn" id="btn-voice-start">🎙️ Bicara</button>
+        <button type="button" class="btn btn-ghost" id="btn-voice-stop" hidden>■ Berhenti</button>
+        <button type="button" class="btn btn-block" id="btn-voice-drafts" style="flex:1">→ Buat draf</button>
+      </div>
+      <div class="small muted" id="voice-status" style="margin-top:8px;min-height:18px">Suara diubah jadi teks oleh browser di HP-mu; rekaman tidak disimpan.</div>
+      <div id="voice-preview"></div>
+    </div>
     <form id="add-form" style="margin-top:16px">
       <div class="seg" id="add-type" style="margin-bottom:16px">
         <button type="button" data-type="out" class="on">Pengeluaran</button>
@@ -99,10 +111,7 @@
         <input id="add-receipt" type="file" accept="image/*" class="input">
         <div class="small muted" id="receipt-name" style="margin-top:6px"></div>
       </div>
-      <div style="display:flex;gap:8px">
-        <button type="submit" class="btn btn-block">Simpan</button>
-        <button type="button" class="btn btn-ghost" id="btn-voice" title="Catat pakai suara">🎙️</button>
-      </div>
+      <button type="submit" class="btn btn-block">Simpan</button>
     </form>
   </section>
 
@@ -110,16 +119,16 @@
   <section class="view" id="view-tx">
     <h1>Transaksi</h1>
     <p class="muted small">Ketuk satu transaksi untuk mengedit atau melihat struknya.</p>
-    <div style="margin-top:16px" class="stack">
-      <input id="tx-search" class="input" placeholder="Cari catatan, kategori, dompet…" autocomplete="off">
-      <div style="display:flex;gap:8px;align-items:center">
-        <div class="seg" id="tx-type" style="flex:1">
+    <div class="tx-toolbar" style="margin-top:16px">
+      <input id="tx-search" class="input" placeholder="Cari catatan, kategori, dompet…">
+      <div class="tx-filter-row">
+        <div class="seg" id="tx-type">
           <button type="button" data-type="all" class="on">Semua</button>
           <button type="button" data-type="out">Keluar</button>
           <button type="button" data-type="in">Masuk</button>
           <button type="button" data-type="drafts">Draft<span id="draft-count"></span></button>
         </div>
-        <input id="tx-month" type="month" class="input" style="width:150px">
+        <input id="tx-month" type="month" class="input">
       </div>
     </div>
     <div id="tx-list" style="margin-top:14px"></div>
@@ -177,6 +186,12 @@
     <button class="btn btn-block" id="btn-gmail-sync">Sync Gmail</button>
     <div class="small muted" id="gmail-progress" style="margin-top:8px;min-height:18px"></div>
     <p class="small muted">Hanya email pembayaran yang dibaca. Token akses tidak pernah disimpan di perangkat. Yang tidak yakin masuk Draft untuk kamu konfirmasi.</p>
+
+    <h2>Suara</h2>
+    <div class="card">
+      <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;font-weight:700"><input type="checkbox" id="set-voice-auto" style="margin-top:3px"> Buka Catat langsung mulai bicara</label>
+      <p class="small muted" style="margin:8px 0 0">Kalau aktif, rekaman suara langsung dimulai begitu kamu ketuk + Catat. Tetap bisa berhenti dan ketik manual.</p>
+    </div>
 
     <h2>Privasi</h2>
     <div class="card card-soft">

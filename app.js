@@ -96,6 +96,7 @@
     AlfaDB.ready().then(loadAll).then(function () {
       bindNav();
       bindAdd();
+      bindVoice();
       bindTx();
       bindBudget();
       bindSettings();
@@ -133,6 +134,9 @@
     $all('.view').forEach(function (v) { v.classList.toggle('on', v.id === 'view-' + name); });
     $all('.bottomnav button[data-view]').forEach(function (b) { b.classList.toggle('on', b.dataset.view === name); });
     window.scrollTo(0, 0);
+    if (name === 'add' && state.voiceAuto && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
+      setTimeout(function () { if (state.view === 'add') startVoiceRec(); }, 400);
+    }
     if (name === 'dashboard') renderDashboard();
     if (name === 'tx') { renderTxList(); setTimeout(function () { state._flashTx = null; }, 900); }
     if (name === 'budget') renderBudget();
@@ -676,7 +680,6 @@
         renderAddChips();
       });
     });
-    $('#btn-voice').addEventListener('click', startVoice);
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var amt = parseAmount($('#add-amount').value);
@@ -743,45 +746,308 @@
     });
   }
 
-  function startVoice() {
+  /* ---------- catat pakai suara (ala Oyenza) ----------
+     Alur: Bicara (teks live, bisa juga ketik) -> Buat draf ->
+     cek di Periksa draf (Transaksi -> Draft) -> Simpan.
+     Parser lokal, tanpa server/AI luar. Suara diubah jadi teks oleh
+     pengenal suara bawaan browser; rekaman tidak pernah disimpan. */
+  var VOICE_SLANG = { cepek: 100, gopek: 500, seceng: 1000, noceng: 2000, goceng: 5000, ceban: 10000, goban: 50000 };
+  var VOICE_ONES = { satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8, sembilan: 9, sepuluh: 10, sebelas: 11 };
+  var VOICE_WALLET_ALIAS = { tunai: ['tunai', 'cash'], gopay: ['gopay', 'go-pay'], ovo: ['ovo'], dana: ['dana'], shopeepay: ['shopeepay', 'shopee pay'], linkaja: ['linkaja'], bca: ['bca'], bri: ['bri'], mandiri: ['mandiri', 'livin'], 'kartu kredit': ['kartu kredit', 'kartu', 'kredit'] };
+  var VOICE_CAT_WORDS = [
+    ['kopi', /kopi|latte|americano/],
+    ['makan', /makan|sarapan|nasi|ayam|bakso|\bmie\b|jajan|camilan|minum|es teh|\bteh\b|soto|pecel|warteg|kantin|resto|martabak|gorengan|roti|burger|pizza|seafood/],
+    ['transport', /bensin|\bbbm\b|parkir|ojek|grab|gojek|\btol\b|bus|kereta|angkot|taksi|travel|solar|pertamax|pertalite/],
+    ['belanja', /belanja|shopee|tokopedia|indomaret|alfamart|pasar|baju|celana|sepatu|\btas\b|skincare|supermarket|sayur|buah/],
+    ['tagihan', /listrik|\bair\b|pdam|internet|wifi|\bkos\b|sewa|kontrakan|tagihan|iuran|\bpln\b|bpjs/],
+    ['pulsa', /pulsa|kuota|paket data|voucher/],
+    ['hiburan', /nonton|bioskop|game|spotify|netflix|langganan|youtube|konser|liburan|hotel/],
+    ['kesehatan', /obat|dokter|klinik|vitamin|apotek|rumah sakit/],
+    ['servis', /servis|service|bengkel|\boli\b|sparepart|reparasi/]
+  ];
+  var VOICE_FILLER = ['beli', 'bayar', 'pakai', 'pake', 'tunai', 'cash', 'dan', 'terus', 'trus', 'lalu', 'plus', 'yang', 'buat', 'untuk', 'sama', 'di', 'ke', 'dari', 'sebesar', 'rp', 'rupiah', 'senilai', 'dengan', 'saya', 'aku', 'gue', 'tolong', 'catat', 'catatin'];
+  function escapeVoiceRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function tokenizeVoice(text) {
+    return (text || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9\s.,]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  }
+  /* "dua puluh lima ribu" -> 25000 ; "satu koma lima juta" -> 1500000 */
+  function parseIdWords(words) {
+    var total = 0, cur = 0, lastOne = 0, frac = '', base = null, used = 0;
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      if (w === 'koma') {
+        if (base != null) break;
+        base = total + cur; total = 0; cur = 0; lastOne = 0; used++; continue;
+      }
+      if (base != null) {
+        if (VOICE_ONES[w] != null && VOICE_ONES[w] < 10) { frac += VOICE_ONES[w]; used++; continue; }
+        if (w === 'ribu' || w === 'juta' || w === 'jt') {
+          var mult = w === 'ribu' ? 1000 : 1e6;
+          return { value: Math.round((base + parseFloat('0.' + (frac || '0'))) * mult), used: used + 1 };
+        }
+        break;
+      }
+      if (w === 'seratus') { cur += 100; lastOne = 0; used++; continue; }
+      if (w === 'seribu') { total += 1000; cur = 0; lastOne = 0; used++; continue; }
+      if (w === 'sejuta') { total += 1e6; cur = 0; lastOne = 0; used++; continue; }
+      if (VOICE_ONES[w] != null) { cur += VOICE_ONES[w]; lastOne = VOICE_ONES[w]; used++; continue; }
+      if (w === 'belas') { if (!lastOne) break; cur = cur - lastOne + 10 + lastOne; lastOne = 0; used++; continue; }
+      if (w === 'puluh') { if (!lastOne) break; cur = cur - lastOne + lastOne * 10; lastOne = 0; used++; continue; }
+      if (w === 'ratus') { cur = (cur || 1) * 100; lastOne = 0; used++; continue; }
+      if (w === 'ribu') { total += (cur || 1) * 1000; cur = 0; lastOne = 0; used++; continue; }
+      if (w === 'juta' || w === 'jt') { total += (cur || 1) * 1e6; cur = 0; lastOne = 0; used++; continue; }
+      break;
+    }
+    if (!used) return { value: 0, used: 0 };
+    total = base != null ? base + (frac ? parseFloat('0.' + frac) : 0) : total + cur;
+    return { value: Math.round(total), used: used };
+  }
+  /* "25.000" -> 25000 ; "1,5" -> 1.5 */
+  function parseDigitAmount(s) {
+    if (/^\d+\.\d{1,2}$/.test(s)) return parseFloat(s); /* 7.5 -> 7,5 (desimal) */
+    if (/^\d{1,3}(\.\d{3})+$/.test(s)) return parseInt(s.replace(/\./g, ''), 10);
+    if (/^\d+,\d{3}$/.test(s)) return parseInt(s.replace(',', ''), 10);
+    if (s.indexOf(',') >= 0) return parseFloat(s.replace(/\./g, '').replace(',', '.'));
+    return parseFloat(s.replace(/\./g, ''));
+  }
+  function findVoiceAmounts(words) {
+    var out = [], i = 0;
+    while (i < words.length) {
+      var w = words[i], m = /^(\d[\d.,]*)(rb|ribu|k|jt|juta)?$/.exec(w);
+      if (m) {
+        var nxt = words[i + 1];
+        if (nxt && VOICE_SLANG[nxt] != null) { i++; continue; } /* "2 ceban": digitnya pengali, bukan nominal */
+        var mult = 1, j = i + 1;
+        if (!m[2] && nxt) {
+          if (nxt === 'rb' || nxt === 'ribu' || nxt === 'k') { mult = 1000; j++; }
+          else if (nxt === 'jt' || nxt === 'juta') { mult = 1e6; j++; }
+        } else if (m[2]) { mult = /^(jt|juta)$/.test(m[2]) ? 1e6 : 1000; }
+        out.push({ start: i, end: j, value: Math.round(parseDigitAmount(m[1]) * mult), bare: !m[2] && j === i + 1 });
+        i = j; continue;
+      }
+      if (VOICE_SLANG[w] != null) {
+        var multN = 1, start = i, prev = words[i - 1];
+        if (prev != null) {
+          if (/^\d+$/.test(prev)) { multN = parseInt(prev, 10); start = i - 1; }
+          else if (VOICE_ONES[prev] != null) { multN = VOICE_ONES[prev]; start = i - 1; }
+        }
+        out.push({ start: start, end: i + 1, value: multN * VOICE_SLANG[w], bare: false });
+        i++; continue;
+      }
+      var r = parseIdWords(words.slice(i));
+      if (r.used > 0 && r.value > 0) {
+        if (VOICE_SLANG[words[i + r.used]] != null) { i++; continue; } /* "dua ceban": katanya pengali */
+        out.push({ start: i, end: i + r.used, value: r.value, bare: false });
+        i += r.used; continue;
+      }
+      i++;
+    }
+    /* angka telanjang kecil yang diikuti nama + nominal lain = jumlah barang, bukan harga ("2 kopi 50rb") */
+    return out.filter(function (a, idx) {
+      if (!a.bare || a.value >= 1000) return true;
+      var after = out.slice(idx + 1);
+      if (!after.length) return true;
+      var nextTok = words[a.end];
+      return !(nextTok && !/^\d/.test(nextTok));
+    });
+  }
+  function splitVoiceSentence(text) {
+    /* lindungi koma desimal ("7,5 juta") supaya tidak terbelah jadi dua draf */
+    var safe = (text || '').replace(/(\d),(\d)/g, '$1.$2');
+    var parts = safe.toLowerCase().split(/\s*(?:,|;| dan | terus | trus | lalu | plus | & )\s*/).filter(function (p) { return p.trim(); });
+    var segs = [];
+    parts.forEach(function (p) {
+      var words = tokenizeVoice(p);
+      var amounts = findVoiceAmounts(words);
+      if (amounts.length <= 1) { segs.push(p.trim()); return; }
+      var prevEnd = 0;
+      amounts.forEach(function (a) {
+        var segWords = words.slice(prevEnd, a.start).concat(words.slice(a.start, a.end));
+        segs.push(segWords.join(' '));
+        prevEnd = a.end;
+      });
+      var tail = words.slice(prevEnd);
+      if (tail.length && segs.length) segs[segs.length - 1] += ' ' + tail.join(' ');
+    });
+    return segs.filter(Boolean);
+  }
+  function parseVoiceAmount(seg) {
+    var words = tokenizeVoice(seg);
+    var amounts = findVoiceAmounts(words);
+    if (!amounts.length) return { amount: 0, rest: seg };
+    var a = amounts[amounts.length - 1];
+    return { amount: a.value, rest: words.slice(0, a.start).concat(words.slice(a.end)).join(' ') };
+  }
+  function isVoiceWalletWord(w) {
+    var hit = false;
+    Object.keys(VOICE_WALLET_ALIAS).forEach(function (k) { if (VOICE_WALLET_ALIAS[k].indexOf(w) >= 0) hit = true; });
+    state.wallets.forEach(function (x) { if ((x.name || '').toLowerCase() === w) hit = true; });
+    return hit;
+  }
+  function cleanVoiceNote(rest) {
+    var words = tokenizeVoice(rest).filter(function (w) {
+      return VOICE_FILLER.indexOf(w) < 0 && VOICE_SLANG[w] == null && !isVoiceWalletWord(w);
+    });
+    var s = words.join(' ').trim();
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+  }
+  function guessVoiceWallet(text) {
+    var t = ' ' + (text || '').toLowerCase() + ' ';
+    var found = null;
+    state.wallets.forEach(function (w) {
+      var name = (w.name || '').toLowerCase().trim();
+      if (name && t.indexOf(name) >= 0) found = w.id;
+    });
+    if (found) return found;
+    var aliasToName = { tunai: 'Tunai', gopay: 'GoPay', ovo: 'OVO', dana: 'DANA', shopeepay: 'ShopeePay', linkaja: 'LinkAja', bca: 'BCA', bri: 'BRI', mandiri: 'Mandiri' };
+    var keys = Object.keys(VOICE_WALLET_ALIAS);
+    for (var i = 0; i < keys.length; i++) {
+      var aliases = VOICE_WALLET_ALIAS[keys[i]];
+      for (var j = 0; j < aliases.length; j++) {
+        if (new RegExp('\\b' + escapeVoiceRe(aliases[j]) + '\\b').test(t)) {
+          var w = state.wallets.find(function (x) { return (x.name || '').toLowerCase() === (aliasToName[keys[i]] || keys[i]).toLowerCase(); });
+          if (w) return w.id;
+        }
+      }
+    }
+    return null;
+  }
+  function isIncomeText(text) {
+    return /\bgaji\b|\bgajian\b|\bbonus\b|\bthr\b|\brefund\b|\bcashback\b|\bjual\b|\bjualan\b|\bhonor\b|\bkomisi\b|\bfee\b/.test((text || '').toLowerCase());
+  }
+  function guessVoiceCat(text, type) {
+    var t = ' ' + (text || '').toLowerCase() + ' ';
+    function has(id) { return state.cats.some(function (c) { return c.id === id && c.type === type; }); }
+    function firstOf(tp) { var l = state.cats.filter(function (c) { return c.type === tp; }); return l.length ? l[0].id : null; }
+    function pick(id, fb) { return has(id) ? id : (fb || firstOf(type) || (type === 'in' ? 'lain-masuk' : 'lainnya')); }
+    if (type === 'in') {
+      if (/gaji|gajian/.test(t)) return pick('gaji', 'lain-masuk');
+      if (/jual|jualan/.test(t)) return pick('jualan', 'lain-masuk');
+      if (/transfer|\btf\b/.test(t)) return pick('transfer', 'lain-masuk');
+      if (/servis|service/.test(t)) return pick('servis-masuk', 'lain-masuk');
+      return pick('lain-masuk');
+    }
+    var byName = null;
+    state.cats.forEach(function (c) { if (c.type === 'out' && c.name && t.indexOf(c.name.toLowerCase()) >= 0) byName = c.id; });
+    if (byName) return byName;
+    for (var i = 0; i < VOICE_CAT_WORDS.length; i++) {
+      if (VOICE_CAT_WORDS[i][1].test(t)) return pick(VOICE_CAT_WORDS[i][0], 'lainnya');
+    }
+    return pick('lainnya');
+  }
+  function parseVoiceSentence(text) {
+    var parts = splitVoiceSentence(text);
+    var sentWallet = guessVoiceWallet(text);
+    var defWallet = state.wallets.length ? state.wallets[0].id : 'tunai';
+    return parts.map(function (seg) {
+      var amt = parseVoiceAmount(seg);
+      var type = isIncomeText(seg) ? 'in' : 'out';
+      var wallet = guessVoiceWallet(seg) || sentWallet || defWallet;
+      var note = cleanVoiceNote(amt.rest);
+      return { amount: amt.amount || 0, type: type, cat: guessVoiceCat(seg, type), wallet: wallet, merchant: note || 'Transaksi', note: note || 'Transaksi', date: todayKey(), source: 'suara', raw: (text || '').trim() };
+    });
+  }
+  var voiceRec = null, voiceBase = '', voiceActive = false, voicePreviewDrafts = [];
+  function setVoiceUI(recording) {
+    var startBtn = $('#btn-voice-start'), stopBtn = $('#btn-voice-stop'), st = $('#voice-status');
+    if (!startBtn || !stopBtn || !st) return;
+    startBtn.hidden = recording;
+    stopBtn.hidden = !recording;
+    startBtn.classList.toggle('recording', recording);
+    if (recording) st.innerHTML = '<span class="voice-rec-dot"></span>Mendengarkan… ketuk Berhenti kalau sudah selesai.';
+    else st.textContent = 'Suara diubah jadi teks oleh browser di HP-mu; rekaman tidak disimpan.';
+  }
+  function startVoiceRec() {
     var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { toast('Suara tidak didukung browser ini. Ketik manual ya.'); return; }
     try {
+      stopVoiceRec(true);
       var rec = new SR();
-      rec.lang = 'id-ID';
-      rec.interimResults = false;
-      rec.maxAlternatives = 1;
-      toast('Mendengarkan… sebutkan catatan, misal "kopi dua puluh lima ribu".');
+      rec.lang = 'id-ID'; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+      voiceBase = ($('#voice-text').value || '').trim();
+      voiceRec = rec; voiceActive = true;
+      var box = $('#voice-text');
       rec.onresult = function (e) {
-        var txt = e.results[0][0].transcript;
-        $('#add-note').value = txt;
-        var num = parseSpokenNumber(txt);
-        if (num) $('#add-amount').value = String(num);
-        toast('Suara dicatat: "' + txt + '"');
+        var interim = '', finalTxt = '';
+        for (var i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) finalTxt += e.results[i][0].transcript;
+          else interim += e.results[i][0].transcript;
+        }
+        if (finalTxt) voiceBase = (voiceBase ? voiceBase + ' ' : '') + finalTxt.trim();
+        box.value = (voiceBase ? voiceBase + ' ' : '') + interim;
       };
-      rec.onerror = function () { toast('Suara gagal. Coba lagi atau ketik manual.'); };
+      rec.onerror = function (ev) {
+        voiceActive = false; voiceRec = null; setVoiceUI(false);
+        $('#voice-status').textContent = (ev && ev.error === 'not-allowed')
+          ? 'Izin mikrofon ditolak. Izinkan dulu di pengaturan browser, atau ketik manual.'
+          : 'Suara gagal. Coba lagi atau ketik manual.';
+      };
+      rec.onend = function () {
+        if (voiceActive) { voiceActive = false; voiceRec = null; setVoiceUI(false); $('#voice-status').textContent = 'Rekaman berhenti. Cek kalimatnya, lalu ketuk Buat draf.'; }
+      };
       rec.start();
+      setVoiceUI(true);
     } catch (e) { toast('Suara gagal dimulai.'); }
   }
-
-  function parseSpokenNumber(txt) {
-    // angka digit dulu ("25000", "25 ribu")
-    var m = /(\d[\d.,]*)\s*(ribu|rb|juta|jt)?/i.exec(txt);
-    if (m) {
-      var n = parseFloat(m[1].replace(/\./g, '').replace(',', '.'));
-      if (m[2]) n *= /juta|jt/i.test(m[2]) ? 1e6 : 1e3;
-      if (n > 0) return Math.round(n);
+  function stopVoiceRec(silent) {
+    if (voiceRec) { try { voiceActive = false; var r = voiceRec; voiceRec = null; r.stop(); } catch (e) {} }
+    if (!silent) { setVoiceUI(false); $('#voice-status').textContent = 'Rekaman berhenti. Cek kalimatnya, lalu ketuk Buat draf.'; }
+  }
+  function bindVoice() {
+    var startBtn = $('#btn-voice-start'), stopBtn = $('#btn-voice-stop');
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      startBtn.disabled = true; startBtn.textContent = '🎙️ Suara tidak didukung';
+      $('#voice-status').textContent = 'Browser ini tidak mendukung suara. Ketik kalimatnya di atas, lalu ketuk Buat draf.';
+    } else {
+      startBtn.addEventListener('click', startVoiceRec);
     }
-    // kata bilangan sederhana
-    var words = { satu: 1, dua: 2, tiga: 3, empat: 4, lima: 5, enam: 6, tujuh: 7, delapan: 8, sembilan: 9, sepuluh: 10, sebelas: 11, duabelas: 12, tigabelas: 13, limabelas: 15, duapuluh: 20, tigapuluh: 30, limapuluh: 50 };
-    var total = 0, found = false;
-    txt.toLowerCase().split(/[\s-]+/).forEach(function (w) {
-      if (words[w] != null) { total += words[w]; found = true; }
-      if (w === 'ratus') { total *= 100; found = true; }
-      if (w === 'ribu' || w === 'rb') { total *= 1000; found = true; }
-      if (w === 'juta' || w === 'jt') { total *= 1e6; found = true; }
+    stopBtn.addEventListener('click', function () { stopVoiceRec(false); });
+    $('#btn-voice-drafts').addEventListener('click', makeVoiceDrafts);
+    AlfaDB.kvGet('voice.auto').then(function (v) {
+      state.voiceAuto = (v === '1');
+      var t = $('#set-voice-auto'); if (t) t.checked = state.voiceAuto;
     });
-    return found && total > 0 ? total : 0;
+  }
+  function makeVoiceDrafts() {
+    var text = ($('#voice-text').value || '').trim();
+    if (!text) { toast('Isi kalimatnya dulu — ucapkan atau ketik.'); return; }
+    var drafts = parseVoiceSentence(text);
+    voicePreviewDrafts = drafts;
+    renderVoicePreview();
+    if (!drafts.length) { toast('Tidak ada yang dimengerti. Contoh: kopi 25rb'); return; }
+    var noAmt = drafts.filter(function (d) { return !d.amount; }).length;
+    $('#voice-status').textContent = drafts.length + ' draf dibuat.' + (noAmt ? ' ' + noAmt + ' belum ada nominalnya — perbaiki di Draft.' : ' Cek dulu, lalu simpan.');
+  }
+  function renderVoicePreview() {
+    var box = $('#voice-preview');
+    if (!box) return;
+    if (!voicePreviewDrafts.length) { box.innerHTML = ''; return; }
+    box.innerHTML = voicePreviewDrafts.map(function (d, i) {
+      return '<div class="voice-preview-row"><div><div style="font-weight:800">' + esc(d.merchant) + '</div>' +
+        '<div class="small muted">' + esc(catOf(d.cat).name) + ' · ' + esc(walletOf(d.wallet).name) + ' · ' + (d.type === 'in' ? 'Pemasukan' : 'Pengeluaran') + '</div></div>' +
+        '<div style="display:flex;gap:8px;align-items:center"><div style="font-weight:800;white-space:nowrap">' + (d.amount ? fmtRp(d.amount) : 'Rp ?') + '</div>' +
+        '<button type="button" class="btn btn-ghost btn-sm" data-voice-del="' + i + '">✕</button></div></div>';
+    }).join('') +
+    '<button type="button" class="btn btn-block" id="btn-voice-save" style="margin-top:10px">Simpan ' + voicePreviewDrafts.length + ' draf</button>';
+    $all('[data-voice-del]', box).forEach(function (b) {
+      b.addEventListener('click', function () { voicePreviewDrafts.splice(parseInt(b.dataset.voiceDel, 10), 1); renderVoicePreview(); });
+    });
+    var saveBtn = $('#btn-voice-save');
+    if (saveBtn) saveBtn.addEventListener('click', saveVoiceDrafts);
+  }
+  function saveVoiceDrafts() {
+    var list = voicePreviewDrafts.slice();
+    if (!list.length) return;
+    Promise.all(list.map(function (d) { return AlfaDB.saveDraft(d); })).then(function () {
+      voicePreviewDrafts = []; renderVoicePreview();
+      $('#voice-text').value = '';
+      return loadAll();
+    }).then(function () {
+      renderAll(); updateDraftBadge();
+      toast(list.length + ' draf disimpan. Cek di Transaksi → Draft.');
+      showView('tx'); switchTxTab('drafts');
+    });
   }
 
   /* ---------- daftar transaksi ---------- */
@@ -906,17 +1172,20 @@
   function renderDraftList(box) {
     AlfaDB.allDrafts().then(function (ds) {
       ds.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
-      if (!ds.length) { box.innerHTML = '<div class="card card-soft" style="text-align:center;color:var(--muted)">Tidak ada draft. Draft muncul dari Sync Gmail atau Share struk yang belum yakin.</div>'; return; }
+      if (!ds.length) { box.innerHTML = '<div class="card card-soft" style="text-align:center;color:var(--muted)">Tidak ada draft. Draft muncul dari Sync Gmail, Share struk, atau Catat pakai suara.</div>'; return; }
       box.innerHTML = ds.map(function (d) {
         return '<div class="card" style="margin-bottom:10px">' +
           '<div class="row"><div style="font-weight:800">' + esc(d.merchant || d.raw || 'Transaksi') + '</div>' +
           '<span class="badge">' + esc(d.source || 'draft') + '</span></div>' +
-          '<div class="muted small" style="margin:4px 0 10px">' + esc(d.date || '') + ' · ' + esc(d.raw || '') + '</div>' +
+          '<div class="muted small" style="margin:4px 0 10px">' + esc(d.date || '') + (d.cat ? ' · ' + esc(catOf(d.cat).name) : '') + (d.wallet ? ' · ' + esc(walletOf(d.wallet).name) : '') + ' · ' + esc(d.raw || '') + '</div>' +
           '<div class="row"><div style="font-weight:800;font-size:18px">' + (d.amount ? fmtRp(d.amount) : 'Nominal belum yakin') + '</div>' +
           '<div style="display:flex;gap:8px"><button class="btn btn-ghost btn-sm" data-draft-edit="' + esc(d.id) + '">Perbaiki</button>' +
           '<button class="btn btn-sm" data-draft-ok="' + esc(d.id) + '">Simpan</button>' +
           '<button class="btn btn-danger btn-sm" data-draft-del="' + esc(d.id) + '">Buang</button></div></div></div>';
       }).join('');
+      if (ds.length > 1) box.innerHTML = '<button class="btn btn-block" id="btn-draft-save-all" style="margin-bottom:10px">Simpan semua (' + ds.length + ' draf)</button>' + box.innerHTML;
+      var sa = $('#btn-draft-save-all');
+      if (sa) sa.addEventListener('click', confirmAllDrafts);
       $all('[data-draft-ok]', box).forEach(function (btn) {
         btn.addEventListener('click', function () { confirmDraft(btn.dataset.draftOk); });
       });
@@ -937,14 +1206,29 @@
       return AlfaDB.saveReceipt(txId, r.blob).then(function () { return AlfaDB.deleteReceipt(draftId); });
     });
   }
+  function draftToTx(d) {
+    return { amount: d.amount, type: d.type || 'out', cat: d.cat || 'lainnya', wallet: d.wallet || 'tunai', note: d.note || d.merchant || 'Dari Gmail', date: d.date || todayKey(), source: d.source || 'gmail' };
+  }
+  function confirmAllDrafts() {
+    AlfaDB.allDrafts().then(function (ds) {
+      var ok = ds.filter(function (d) { return d.amount > 0; });
+      if (!ok.length) { toast('Belum ada draft bernominal. Lengkapi lewat Perbaiki.'); return Promise.resolve(); }
+      var chain = Promise.resolve();
+      ok.forEach(function (d) {
+        chain = chain.then(function () {
+          return AlfaDB.addTx(draftToTx(d)).then(function (saved) {
+            return moveDraftReceipt(d.id, saved.id).then(function () { return AlfaDB.deleteDraft(d.id); });
+          });
+        });
+      });
+      return chain.then(loadAll);
+    }).then(function () { renderAll(); updateDraftBadge(); toast('Semua draf tersimpan sebagai transaksi.'); });
+  }
   function confirmDraft(id) {
     AlfaDB.allDrafts().then(function (ds) {
       var d = ds.find(function (x) { return x.id === id; });
       if (!d || !d.amount) { toast('Lengkapi nominal dulu lewat tombol Perbaiki.'); return; }
-      return AlfaDB.addTx({
-        amount: d.amount, type: d.type || 'out', cat: 'lainnya',
-        wallet: d.wallet || 'tunai', note: d.merchant || 'Dari Gmail', date: d.date || todayKey(), source: d.source || 'gmail'
-      }).then(function (saved) {
+      return AlfaDB.addTx(draftToTx(d)).then(function (saved) {
         return moveDraftReceipt(id, saved.id).then(function () { return AlfaDB.deleteDraft(id); });
       }).then(loadAll).then(function () {
         renderAll(); toast('Draft disimpan sebagai transaksi.');
@@ -982,6 +1266,11 @@
   /* ---------- pengaturan ---------- */
   function bindSettings() {
     $('#btn-export').addEventListener('click', exportCsv);
+    var vat = $('#set-voice-auto');
+    if (vat) {
+      AlfaDB.kvGet('voice.auto').then(function (v) { vat.checked = (v === '1'); });
+      vat.addEventListener('change', function () { AlfaDB.kvSet('voice.auto', vat.checked ? '1' : '0'); state.voiceAuto = vat.checked; });
+    }
     $('#btn-import').addEventListener('click', function () { $('#import-file').click(); });
     $('#import-file').addEventListener('change', importCsv);
     $('#btn-add-wallet').addEventListener('click', function () {
@@ -1167,6 +1456,6 @@
   window.AlfaApp = {
     state: state, loadAll: loadAll, renderAll: renderAll,
     fmtRp: fmtRp, parseAmount: parseAmount,
-    parseSpokenNumber: parseSpokenNumber
+    parseVoiceSentence: parseVoiceSentence, parseIdWords: parseIdWords
   };
 })();
