@@ -105,6 +105,7 @@
       route();
       showView('dashboard');
       renderAll();
+      if (window.DriveBackup) DriveBackup.maybeAutoBackup();
     }).catch(function (e) {
       document.body.innerHTML = '<div style="padding:40px 20px;font-family:sans-serif"><h1>' + esc(appName()) + '</h1><p>Browser ini tidak mendukung IndexedDB. Coba Chrome atau Safari terbaru.</p><p style="color:#666">' + esc(e && e.message || e) + '</p></div>';
     });
@@ -1400,6 +1401,28 @@
       AlfaDB.saveCat({ name: name.trim(), icon: icon.trim(), type: type }).then(loadAll).then(function () { renderAll(); toast('Kategori ditambah.'); });
     });
     $('#btn-gmail-sync').addEventListener('click', runGmailSync);
+    $('#btn-backup-drive').addEventListener('click', runDriveBackup);
+    $('#btn-restore-drive').addEventListener('click', runDriveRestore);
+    $('#btn-backup-file').addEventListener('click', function () {
+      if (!window.DriveBackup) return;
+      DriveBackup.downloadBackupFile().then(function (r) { toast('Cadangan diunduh (' + r.tx + ' transaksi).'); })
+        .catch(function (e) { toast('Unduh gagal: ' + (e && e.message || e)); });
+    });
+    $('#btn-restore-file').addEventListener('click', function () { $('#restore-file').click(); });
+    $('#restore-file').addEventListener('change', function (e) {
+      var f = e.target.files[0];
+      if (!f || !window.DriveBackup) return;
+      if (!confirm('Pulihkan data dari file ini? Data di perangkat ini akan DIGANTI dengan isi cadangan.')) { e.target.value = ''; return; }
+      DriveBackup.restoreFromFile(f).then(function (c) {
+        return loadAll().then(function () { renderAll(); renderBackupStatus(); toast('Dipulihkan: ' + (c.tx || 0) + ' transaksi.'); });
+      }).catch(function (err) { toast('Pulihkan gagal: ' + (err && err.message || err)); });
+      e.target.value = '';
+    });
+    var bat = $('#set-backup-auto');
+    if (bat) {
+      AlfaDB.kvGet('drive.auto').then(function (v) { bat.checked = (v === '1'); });
+      bat.addEventListener('change', function () { AlfaDB.kvSet('drive.auto', bat.checked ? '1' : '0'); });
+    }
     $('#btn-reset').addEventListener('click', function () {
       if (!confirm('Hapus SEMUA data ' + appName() + ' di perangkat ini? Tindakan ini tidak bisa dibatalkan.')) return;
       AlfaDB.clearAll().then(loadAll).then(function () { renderAll(); toast('Semua data dihapus.'); });
@@ -1455,6 +1478,7 @@
       });
     });
     renderGmailStatus();
+    renderBackupStatus();
   }
 
   /* ---------- CSV ---------- */
@@ -1575,6 +1599,70 @@
       btn.textContent = 'Sync Gmail';
       $('#gmail-progress').textContent = '';
       toast('Sync gagal: ' + (e && e.message || e));
+    });
+  }
+
+  /* ---------- Backup Drive ---------- */
+  function renderBackupStatus() {
+    var box = $('#backup-status');
+    if (!box) return;
+    if (!window.DriveBackup || !DriveBackup.configured()) {
+      box.innerHTML = '<div class="card card-soft"><div style="font-weight:800">Backup belum diatur</div>' +
+        '<div class="muted small" style="margin-top:4px">Isi Client ID dulu (sama seperti Sync Gmail). Aplikasi tetap jalan penuh tanpa ini.</div></div>';
+      return;
+    }
+    AlfaDB.kvGet('drive.lastBackup').then(function (last) {
+      box.innerHTML = '<div class="card card-soft"><div style="font-weight:800">Backup Drive ' + (last ? 'aktif' : 'belum pernah') + '</div>' +
+        '<div class="muted small" style="margin-top:4px">' +
+        (last ? 'Terakhir: ' + new Date(last).toLocaleString('id-ID') : 'Belum pernah backup. Tekan "Backup ke Drive" sekali — setelah itu backup otomatis harian aktif.') +
+        '<br>File: AlfaSaku-backup.json di Google Drive kamu.</div></div>';
+    });
+  }
+
+  function runDriveBackup() {
+    if (!window.DriveBackup || !DriveBackup.configured()) { toast('Client ID belum diisi. Lihat GOOGLE-SETUP.md.'); return; }
+    var btn = $('#btn-backup-drive');
+    btn.disabled = true;
+    btn.textContent = 'Membackup…';
+    DriveBackup.backupNow().then(function (r) {
+      btn.disabled = false;
+      btn.textContent = 'Backup ke Drive';
+      var bat = $('#set-backup-auto'); if (bat) bat.checked = true;
+      renderBackupStatus();
+      toast('Backup tersimpan di Drive (' + r.tx + ' transaksi). Backup otomatis harian aktif.');
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = 'Backup ke Drive';
+      toast('Backup gagal: ' + (e && e.message || e));
+    });
+  }
+
+  function runDriveRestore() {
+    if (!window.DriveBackup || !DriveBackup.configured()) { toast('Client ID belum diisi. Lihat GOOGLE-SETUP.md.'); return; }
+    var btn = $('#btn-restore-drive');
+    btn.disabled = true;
+    btn.textContent = 'Memulihkan…';
+    DriveBackup.fetchDriveBackup().then(function (obj) {
+      var n = DriveBackup.countTx(obj);
+      if (!confirm('Pulihkan dari cadangan Drive (' + n + ' transaksi)? Data di perangkat ini akan DIGANTI dengan isi cadangan.')) {
+        btn.disabled = false;
+        btn.textContent = 'Pulihkan dari Drive';
+        return null;
+      }
+      return DriveBackup.restoreData(obj);
+    }).then(function (c) {
+      if (!c) return;
+      return loadAll().then(function () {
+        btn.disabled = false;
+        btn.textContent = 'Pulihkan dari Drive';
+        renderAll();
+        renderBackupStatus();
+        toast('Dipulihkan dari Drive: ' + (c.tx || 0) + ' transaksi.');
+      });
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = 'Pulihkan dari Drive';
+      toast('Pulihkan gagal: ' + (e && e.message || e));
     });
   }
 

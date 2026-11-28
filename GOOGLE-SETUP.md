@@ -38,6 +38,12 @@ Sync Gmail itu **opsional**. AlfaSaku jalan penuh tanpa ini — catat manual, an
 1. Masih di OAuth consent screen, buka **Data Access** (atau **Scopes**).
 2. **Add or remove scopes** → cari dan centang `https://www.googleapis.com/auth/gmail.readonly` → **Update** → **Save**.
 
+### 4b. Tambahkan scope drive.file (untuk Backup ke Drive)
+1. Masih di **Data Access / Scopes**, klik lagi **Add or remove scopes**.
+2. Cari dan centang `https://www.googleapis.com/auth/drive.file` → **Update** → **Save**.
+3. Scope ini artinya: aplikasi hanya bisa melihat file Drive yang dibuatnya sendiri (`AlfaSaku-backup.json`) — **tidak bisa** membaca file Drive kamu yang lain.
+4. Pertama kali tekan **Backup ke Drive**, Google menampilkan popup persetujuan scope baru ("See, edit, create, and delete only the specific Google Drive files you use with this app"). Setujui sekali, setelah itu backup jalan tanpa popup lagi.
+
 ### 5. Buat OAuth Client ID
 1. Buka **APIs & Services → Credentials**.
 2. **+ Create Credentials → OAuth client ID**.
@@ -81,6 +87,16 @@ Karena aplikasi ini belum diverifikasi Google (proses verifikasi butuh review da
 | `redirect_uri_mismatch` | Origin aplikasi belum didaftarkan | Tambahkan origin di Credentials → Authorized JavaScript origins (langkah 5.5) |
 | `GIS tidak bisa dimuat` | Tidak ada internet / pemblokir | Matikan pemblokir iklan untuk situs ini, coba lagi |
 | Sync 0 email | Tidak ada email pembayaran baru | Normal — coba ubah rentang (sync pertama membaca 30 hari terakhir) |
+| `Google menolak akses Drive` / `invalid_scope` | Scope `drive.file` belum ditambahkan di consent screen | Ikuti langkah 4b di atas, lalu coba backup lagi |
+| `Belum ada cadangan di Drive` | Belum pernah backup dari perangkat ini | Tekan **Backup ke Drive** sekali dulu |
+
+## Backup ke Google Drive
+
+**Pengaturan → Backup & Pulihkan.** Satu file `AlfaSaku-backup.json` di Google Drive kamu berisi semua transaksi, dompet, kategori, anggaran, aset, langganan, draft, dan pengaturan. Foto struk **tidak ikut** dicadangkan.
+
+- **Backup ke Drive:** simpan/ubah file cadangan sekarang. Setelah backup pertama berhasil, **backup otomatis tiap hari aktif** — aplikasi membackup sendiri diam-diam saat dibuka (bila terakhir backup sudah > 24 jam).
+- **Pulihkan dari Drive:** unduh cadangan lalu ganti seluruh data perangkat ini dengan isinya (selalu minta konfirmasi dulu). Di perangkat baru pun bisa: aplikasi mencari file cadangan berdasarkan nama, jadi tidak butuh file ID lama.
+- **Unduh cadangan (file) / Pulihkan dari file:** cadangan lokal tanpa Google — unduh JSON-nya, simpan di mana saja, pulihkan dari file yang sama.
 
 ## Mencabut akses kapan saja
 

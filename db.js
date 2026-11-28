@@ -115,6 +115,7 @@
   window.AlfaDB = {
     ready: function () { return openDB().then(seed).then(function () { return true; }); },
     uid: uid,
+    seed: seed,
     // transaksi
     addTx: function (t) { t.id = t.id || uid('tx'); t.createdAt = t.createdAt || Date.now(); return put('tx', t).then(function () { return t; }); },
     updateTx: function (t) { return put('tx', t); },
@@ -132,6 +133,7 @@
     // anggaran (per bulan 'YYYY-MM')
     getBudget: function (month) { return get('budgets', month); },
     setBudget: function (month, amount) { return put('budgets', { month: month, amount: amount }); },
+    allBudgets: function () { return all('budgets'); },
     // draft (hasil Gmail / share yang belum dikonfirmasi)
     allDrafts: function () { return all('drafts'); },
     saveDraft: function (d) { d.id = d.id || uid('dr'); d.createdAt = d.createdAt || Date.now(); return put('drafts', d).then(function () { return d; }); },
@@ -143,6 +145,20 @@
     // key-value (pengaturan, status sync)
     kvGet: function (key) { return get('kv', key).then(function (r) { return r ? r.value : null; }); },
     kvSet: function (key, value) { return put('kv', { key: key, value: value }); },
+    allKv: function () { return all('kv'); },
+    // helper cadangan: timpa satu store dgn isi baru (dipakai pulihkan backup)
+    clearStore: function (store) { return clear(store); },
+    putAll: function (store, rows) {
+      return openDB().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var t = db.transaction(store, 'readwrite');
+          var s = t.objectStore(store);
+          (rows || []).forEach(function (r) { s.put(r); });
+          t.oncomplete = function () { resolve(true); };
+          t.onerror = function (e) { reject(e.target.error); };
+        });
+      });
+    },
     // kekayaan: aset manual { id, name, kind: kas|investasi|kripto|emas|properti|utang, amount }
     // utang mengurangi kekayaan bersih; alokasi dihitung dari aset positif saja.
     allAssets: function () { return all('assets'); },

@@ -181,6 +181,22 @@
       <p class="small muted" style="margin-top:10px">Format CSV: tanggal,tipe,kategori,dompet,nominal,catatan.</p>
     </div>
 
+    <h2>Backup &amp; Pulihkan</h2>
+    <div class="card">
+      <div id="backup-status" style="margin-bottom:10px"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn" id="btn-backup-drive">Backup ke Drive</button>
+        <button class="btn btn-ghost" id="btn-restore-drive">Pulihkan dari Drive</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        <button class="btn btn-ghost" id="btn-backup-file">Unduh cadangan (file)</button>
+        <button class="btn btn-ghost" id="btn-restore-file">Pulihkan dari file</button>
+        <input id="restore-file" type="file" accept=".json,application/json" hidden>
+      </div>
+      <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;font-weight:700;margin-top:12px"><input type="checkbox" id="set-backup-auto" style="margin-top:3px"> Backup otomatis tiap hari ke Drive</label>
+      <p class="small muted" style="margin:8px 0 0">Cadangan berisi transaksi, dompet, kategori, anggaran, aset, langganan, draft, dan pengaturan — disimpan sebagai satu file AlfaSaku-backup.json di Google Drive kamu. Foto struk tidak ikut. Pulihkan akan MENGGANTI semua data di perangkat ini dengan isi cadangan.</p>
+    </div>
+
     <h2><img src="../icons/brands/gmail.svg" alt="Gmail" class="brand-logo-inline"> Sync Gmail</h2>
     <div id="gmail-status" style="margin-bottom:10px"></div>
     <button class="btn btn-block" id="btn-gmail-sync">Sync Gmail</button>
@@ -218,6 +234,7 @@
 <script src="../config.js"></script>
 <script src="../db.js"></script>
 <script src="../gmail.js"></script>
+<script src="../backup.js"></script>
 <script src="../app.js"></script>
 </body>
 </html>
