@@ -889,7 +889,7 @@
     });
   }
 
-  /* ---------- catat pakai suara (ala Oyenza) ----------
+  /* ---------- catat pakai suara ----------
      Alur: Bicara (teks live, bisa juga ketik) -> Buat draf ->
      cek di Periksa draf (Transaksi -> Draft) -> Simpan.
      Parser lokal, tanpa server/AI luar. Suara diubah jadi teks oleh

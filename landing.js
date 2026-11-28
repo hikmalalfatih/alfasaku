@@ -1,6 +1,5 @@
 /* ============================================================
    AlfaSaku — logika gerak landing (vanilla JS, tanpa library)
-   Pola gerak: referensi Oyenza, lihat MOTION-REFERENCE.md.
    Hormati prefers-reduced-motion.
    ============================================================ */
 (function () {

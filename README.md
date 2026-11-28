@@ -1,6 +1,6 @@
 # AlfaSaku — Pencatat Keuangan Gratis (PWA)
 
-Pencatat keuangan web app (PWA) gratis selamanya: tanpa akun, tanpa server, tanpa paywall, tanpa pelacak. Data 100% tersimpan di perangkat pengguna (IndexedDB). Dibangun dengan vanilla HTML + CSS + JS, tanpa build step — mengikuti pola arsitektur Oyenza yang dibedah di `~/workspace/vetting/oyenza/BEDAH-OYENZA.md` (pola ditiru, kode ditulis sendiri dari nol).
+Pencatat keuangan web app (PWA) gratis selamanya: tanpa akun, tanpa server, tanpa paywall, tanpa pelacak. Data 100% tersimpan di perangkat pengguna (IndexedDB). Dibangun dengan vanilla HTML + CSS + JS, tanpa build step.
 
 ## Nama aplikasi
 
