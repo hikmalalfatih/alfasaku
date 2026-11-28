@@ -13,5 +13,5 @@ window.ALFA_CONFIG = {
   // Contoh: '123456789012-abcdefghijklmnopqrstuvwxyz123456.apps.googleusercontent.com'
   // Aplikasi jalan penuh tanpa Client ID (bagian Gmail hanya menampilkan
   // status setup, bukan error).
-  GOOGLE_CLIENT_ID: ''
+  GOOGLE_CLIENT_ID: '600787558596-aq173b1o4ofhh5asgvn9m22eapot59eo.apps.googleusercontent.com'
 };
