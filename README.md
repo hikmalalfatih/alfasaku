@@ -2,6 +2,14 @@
 
 Pencatat keuangan web app (PWA) gratis selamanya: tanpa akun, tanpa server, tanpa paywall, tanpa pelacak. Data 100% tersimpan di perangkat pengguna (IndexedDB). Dibangun dengan vanilla HTML + CSS + JS, tanpa build step.
 
+## Dibuat oleh
+
+AlfaSaku dibuat oleh **Hikmal Alfatih** — teknisi Apple & pembangun web di Bandung.
+
+- Portofolio: https://hikmalalfatih.github.io/
+- GitHub: https://github.com/hikmalalfatih
+- Aplikasi: https://alfasaku.my.id/
+
 ## Nama aplikasi
 
 Nama kerja sementara: **AlfaSaku** (netral, tanpa nama pribadi — aplikasi ini disiapkan untuk publik).

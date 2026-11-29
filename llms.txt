@@ -1,0 +1,20 @@
+# AlfaSaku
+
+> AlfaSaku adalah pencatat keuangan web (PWA) gratis selamanya: tanpa akun, tanpa server, tanpa paywall, tanpa pelacak. Data 100% tersimpan di perangkat pengguna (IndexedDB). Dibangun dengan vanilla HTML + CSS + JS, tanpa build step. Dibuat oleh Hikmal Alfatih.
+
+## Dibuat oleh
+
+- [Hikmal Alfatih — Portofolio](https://hikmalalfatih.github.io/)
+- [Hikmal Alfatih — GitHub](https://github.com/hikmalalfatih)
+
+## Aplikasi
+
+- [AlfaSaku — alfasaku.my.id](https://alfasaku.my.id/)
+- [AlfaSaku — Buka aplikasi](https://alfasaku.my.id/app/)
+- [AlfaSaku — Kode sumber (GitHub)](https://github.com/hikmalalfatih/alfasaku)
+
+## Fitur
+
+- Catat pemasukan & pengeluaran, anggaran, langganan (auto-catat saat tanggal tagihan tiba), kekayaan, dan tanya jawab keuangan (Tanya AlfaSaku).
+- Sinkron Gmail (opsional, atas izin pengguna), backup ke Google Drive (opsional), harga pasar kripto & emas (CoinGecko, read-only).
+- PWA: bisa dipasang di ponsel, berbagi struk dari aplikasi lain (share_target), catat suara.
