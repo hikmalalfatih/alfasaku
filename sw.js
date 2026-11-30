@@ -2,7 +2,7 @@
    ALFAKU — service worker
    App-shell cache + navigasi network-first dengan
    fallback shell offline + aset ber-hash cache-first.
-   Nama cache internal: alfasaku-shell-v20 (naik tiap ada perubahan file shell —
+   Nama cache internal: alfasaku-shell-v21 (naik tiap ada perubahan file shell —
    wajib, karena aset disajikan cache-first: tanpa ganti nama cache,
    browser akan terus menyajikan styles.css/app.js lama dari cache
    service worker walau file di server sudah baru dan walau pengguna
@@ -10,7 +10,7 @@
    ============================================================ */
 importScripts('share-lib.js');
 
-var SHELL_CACHE = 'alfasaku-shell-v20';
+var SHELL_CACHE = 'alfasaku-shell-v21';
 var SHARED_CACHE = 'alfasaku-shared';
 // Base path dihitung dari scope registrasi service worker — berakhiran '/'.
 // Di Vercel (root): scope = origin + '/'. Di GitHub Pages project:
@@ -25,7 +25,7 @@ var APP_SHELL = [
   u('manifest.webmanifest'),
   u('fonts/inter-400.woff2'), u('fonts/inter-600.woff2'),
   u('fonts/inter-700.woff2'), u('fonts/inter-800.woff2'),
-  u('icons/icon-192.png'), u('icons/icon-512.png'), u('icons/icon-maskable-512.png'),
+  u('favicon.ico'), u('icons/icon-192.png'), u('icons/icon-512.png'), u('icons/icon-maskable-512.png'),
   u('icons/brands/spotify.svg'), u('icons/brands/netflix.svg'), u('icons/brands/icloud.svg'),
   u('icons/brands/youtube.svg'), u('icons/brands/gmail.svg')
 ];
