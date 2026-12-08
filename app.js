@@ -75,7 +75,9 @@
     wallets: [],
     txs: [],
     assets: [],
-    subs: []
+    subs: [],
+    splits: [],
+    splitFriends: []
   };
 
   /* ---------- init ---------- */
@@ -121,7 +123,9 @@
       AlfaDB.allWallets().then(function (w) { state.wallets = w; return migrateWalletKinds(); }),
       AlfaDB.allTx().then(function (t) { state.txs = t; }),
       (AlfaDB.allAssets ? AlfaDB.allAssets() : Promise.resolve([])).then(function (a) { state.assets = a; }),
-      (AlfaDB.allSubs ? AlfaDB.allSubs() : Promise.resolve([])).then(function (s) { state.subs = s; })
+      (AlfaDB.allSubs ? AlfaDB.allSubs() : Promise.resolve([])).then(function (s) { state.subs = s; }),
+      AlfaDB.kvGet('splits-v1').then(function (s) { state.splits = Array.isArray(s) ? s : []; }),
+      AlfaDB.kvGet('split-friends-v1').then(function (s) { state.splitFriends = Array.isArray(s) ? s : []; })
     ]).then(function () { return cleanupGmailDrafts(); });
   }
 
@@ -325,6 +329,7 @@
     drawDailyChart(list, y, mo);
     renderCatBars(list);
     renderDayDetail();
+    renderSplits();
     renderWealth();
     renderSubs();
   }
@@ -765,6 +770,533 @@
         ns.wallet = w.id;
         AlfaDB.saveSub(ns).then(loadAll).then(function () { renderAll(); toast(s.name + ' ditagih via ' + w.name + '.'); });
       });
+    });
+  }
+
+  /* ---------- patungan / split bill ----------
+     Terinspirasi demo split bill: gelembung tagihan membelah saat teman
+     ditambahkan. Data patungan disimpan lokal di kv (ikut backup), tanpa
+     server dan tanpa kontak eksternal. */
+  function splitShares(total, n) {
+    total = Math.max(Math.round(Number(total) || 0), 0);
+    n = Math.max(parseInt(n, 10) || 1, 1);
+    var base = Math.floor(total / n);
+    var rem = total - base * n;
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(base + (i < rem ? 1 : 0));
+    return out;
+  }
+  function splitUnpaid(split) {
+    return (split.people || []).reduce(function (a, p) {
+      return a + (!p.self && !p.paid ? (Number(p.share) || 0) : 0);
+    }, 0);
+  }
+  function saveSplits() {
+    return AlfaDB.kvSet('splits-v1', state.splits.slice(0, 100));
+  }
+  function upsertSplit(split) {
+    var i = state.splits.findIndex(function (s) { return s.id === split.id; });
+    if (i >= 0) state.splits[i] = split;
+    else state.splits.unshift(split);
+    state.splits = state.splits.slice(0, 100);
+    return saveSplits();
+  }
+  function splitInitial(name) {
+    var s = String(name || '?').trim();
+    return (s.charAt(0) || '?').toUpperCase();
+  }
+  function saveSplitFriends() {
+    return AlfaDB.kvSet('split-friends-v1', state.splitFriends.slice(0, 100));
+  }
+  function splitAvatarInner(person) {
+    if (person && person.photo) return '<img src="' + esc(person.photo) + '" alt="">';
+    return esc(splitInitial(person && person.self ? 'Kamu' : (person && person.name)));
+  }
+  function resizePhotoBlob(blob) {
+    return new Promise(function (resolve, reject) {
+      if (!blob) { resolve(null); return; }
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var size = 160;
+          var canvas = document.createElement('canvas');
+          canvas.width = size; canvas.height = size;
+          var ctx = canvas.getContext('2d');
+          var side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+          var sx = ((img.naturalWidth || img.width) - side) / 2;
+          var sy = ((img.naturalHeight || img.height) - side) / 2;
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        } catch (e) {
+          URL.revokeObjectURL(url);
+          reject(e);
+        }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Foto tidak bisa dibaca.')); };
+      img.src = url;
+    });
+  }
+  function splitBubbleLayout(n) {
+    if (n <= 1) return [{ x: 50, y: 52, s: 190, cls: 'big' }];
+    if (n === 2) return [{ x: 32, y: 52, s: 154, cls: 'mid' }, { x: 68, y: 52, s: 154, cls: 'mid' }];
+    if (n === 3) return [
+      { x: 50, y: 31, s: 134, cls: 'mid' },
+      { x: 31, y: 71, s: 134, cls: 'mid' },
+      { x: 69, y: 71, s: 134, cls: 'mid' }
+    ];
+    if (n === 4) return [
+      { x: 33, y: 34, s: 124, cls: 'small' }, { x: 67, y: 34, s: 124, cls: 'small' },
+      { x: 33, y: 71, s: 124, cls: 'small' }, { x: 67, y: 71, s: 124, cls: 'small' }
+    ];
+    if (n === 5) return [
+      { x: 50, y: 53, s: 112, cls: 'small' },
+      { x: 24, y: 26, s: 100, cls: 'small' }, { x: 76, y: 26, s: 100, cls: 'small' },
+      { x: 24, y: 80, s: 100, cls: 'small' }, { x: 76, y: 80, s: 100, cls: 'small' }
+    ];
+    var cols = Math.ceil(Math.sqrt(n));
+    var rows = Math.ceil(n / cols);
+    var size = n > 8 ? 80 : 92;
+    var out = [];
+    for (var i = 0; i < n; i++) {
+      var col = i % cols;
+      var row = Math.floor(i / cols);
+      out.push({
+        x: cols === 1 ? 50 : 20 + col * (60 / Math.max(cols - 1, 1)),
+        y: rows === 1 ? 53 : 24 + row * (58 / Math.max(rows - 1, 1)),
+        s: size,
+        cls: 'small'
+      });
+    }
+    return out;
+  }
+  function splitStageHtml(title, total, people) {
+    var layout = splitBubbleLayout(people.length);
+    var goo = people.map(function (p, i) {
+      var b = layout[i];
+      return '<div class="split-goo-dot" style="--x:' + b.x + '%;--y:' + b.y + '%;--s:' + b.s + 'px"></div>';
+    }).join('');
+    var labels = people.map(function (p, i) {
+      var b = layout[i];
+      return '<div class="split-bubble ' + b.cls + '" style="--x:' + b.x + '%;--y:' + b.y + '%;--s:' + b.s + 'px">' +
+        '<div class="split-bubble-avatar">' + splitAvatarInner(p) + '</div>' +
+        '<div class="share">' + esc(fmtRp(p.share)) + '</div>' +
+        '<div class="who">' + esc(p.self ? 'Kamu' : p.name) + '</div></div>';
+    }).join('');
+    return '<div class="split-stage" id="split-stage">' +
+      '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
+      '<filter id="split-goo" x="-20%" y="-20%" width="140%" height="140%">' +
+      '<feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur"></feGaussianBlur>' +
+      '<feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 16 -6"></feColorMatrix>' +
+      '</filter></defs></svg>' +
+      '<div class="split-bubble-field"><div class="split-goo-layer">' + goo + '</div>' +
+      '<div class="split-label-layer">' + labels + '</div></div></div>';
+  }
+  function splitText(split) {
+    var people = split.people || [];
+    var self = people.filter(function (p) { return p.self; })[0] || { share: 0 };
+    var lines = [
+      'Patungan ' + (split.title || 'tagihan'),
+      'Total ' + fmtRp(split.total) + ' dibagi ' + people.length + ' orang.'
+    ];
+    people.filter(function (p) { return !p.self; }).forEach(function (p) {
+      lines.push(p.name + ': ' + fmtRp(p.share) + (p.paid ? ' (lunas)' : ''));
+    });
+    lines.push('Bagianku: ' + fmtRp(self.share));
+    lines.push('Makasih ya.');
+    return lines.join('\n');
+  }
+  function shareSplitText(split) {
+    var text = splitText(split);
+    if (navigator.share) {
+      return navigator.share({ title: 'Patungan ' + (split.title || ''), text: text })
+        .then(function () { toast('Patungan dibagikan.'); })
+        .catch(function (e) {
+          if (e && e.name === 'AbortError') return;
+          return copySplitText(text);
+        });
+    }
+    return copySplitText(text);
+  }
+  function copySplitText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text)
+        .then(function () { toast('Teks patungan disalin.'); })
+        .catch(function () { prompt('Salin teks patungan:', text); });
+    }
+    prompt('Salin teks patungan:', text);
+    return Promise.resolve();
+  }
+  function renderSplits() {
+    var box = $('#split-box');
+    if (!box) return;
+    var unpaid = state.splits.reduce(function (a, s) { return a + splitUnpaid(s); }, 0);
+    var active = state.splits.filter(function (s) { return splitUnpaid(s) > 0; }).length;
+    var recent = state.splits.slice(0, 3).map(function (s) {
+      var left = splitUnpaid(s);
+      return '<button type="button" class="split-row" data-split-id="' + esc(s.id) + '">' +
+        '<span><span class="t">' + esc(s.title || 'Patungan') + '</span>' +
+        '<span class="d" style="display:block">' + esc(s.date || '') + ' · ' + (s.people || []).length + ' orang · total ' + esc(fmtRp(s.total)) + '</span></span>' +
+        '<span class="amt">' + (left > 0 ? esc(fmtRp(left)) + ' belum' : 'Lunas') + '</span></button>';
+    }).join('');
+    box.innerHTML =
+      '<div class="split-summary"><div><div class="small muted">Belum dibayar teman</div>' +
+      '<div class="split-total">' + esc(fmtRp(unpaid)) + '</div>' +
+      '<div class="small muted" style="margin-top:4px">' + (state.splits.length
+        ? active + ' patungan aktif dari ' + state.splits.length + ' tersimpan.'
+        : 'Bagi tagihan makan, kos, atau jalan bareng tanpa hitung manual.') + '</div></div>' +
+      '<button type="button" class="btn btn-sm" id="btn-new-split">+ Patungan</button></div>' + recent;
+    var add = $('#btn-new-split', box);
+    if (add) add.addEventListener('click', function () { openSplitSheet({}); });
+    $all('[data-split-id]', box).forEach(function (b) {
+      b.addEventListener('click', function () { openSplitDetail(b.dataset.splitId); });
+    });
+  }
+  function openSplitSheet(prefill) {
+    prefill = prefill || {};
+    var outCats = state.cats.filter(function (c) { return c.type === 'out'; });
+    var draft = {
+      id: AlfaDB.uid('sp'),
+      title: prefill.title || '',
+      total: Number(prefill.total) || 0,
+      date: prefill.date || todayKey(),
+      sourceTxId: prefill.sourceTxId || null,
+      recordedTxId: null,
+      cat: prefill.cat || (outCats.some(function (c) { return c.id === 'makan'; }) ? 'makan' : (outCats[0] && outCats[0].id)),
+      wallet: prefill.wallet || (state.wallets[0] && state.wallets[0].id) || 'tunai',
+      friends: state.splitFriends.map(function (f) {
+        return { id: f.id, name: f.name, photo: f.photo || null, included: false };
+      })
+    };
+    var pendingPhoto = null;
+    function includedFriends() { return draft.friends.filter(function (f) { return f.included; }); }
+    function people() {
+      var names = [{ name: 'Kamu', self: true, paid: true, photo: null }].concat(includedFriends().map(function (f) {
+        return { id: f.id, name: f.name, self: false, paid: false, photo: f.photo || null };
+      }));
+      var shares = splitShares(draft.total, names.length);
+      return names.map(function (p, i) {
+        return { id: p.id || null, name: p.name, self: !!p.self, paid: !!p.paid, photo: p.photo || null, share: shares[i] || 0 };
+      });
+    }
+    function currentSplit() {
+      return {
+        id: draft.id,
+        title: draft.title.trim() || 'Patungan',
+        total: draft.total,
+        date: draft.date,
+        createdAt: Date.now(),
+        sourceTxId: draft.sourceTxId,
+        recordedTxId: draft.recordedTxId,
+        cat: $('#split-cat') ? $('#split-cat').value : draft.cat,
+        wallet: $('#split-wallet') ? $('#split-wallet').value : draft.wallet,
+        people: people()
+      };
+    }
+    function validate() {
+      if (!draft.total || draft.total <= 0) { toast('Isi total tagihan dulu.'); return false; }
+      if (!includedFriends().length) { toast('Tambah minimal satu teman.'); return false; }
+      return true;
+    }
+    function renderStage() {
+      var ppl = people();
+      var requested = ppl.reduce(function (a, p) { return a + (!p.self ? p.share : 0); }, 0);
+      $('#split-stage-wrap').innerHTML = splitStageHtml(draft.title.trim() || 'Patungan', draft.total, ppl);
+      $('#split-head-title').textContent = 'Split ' + fmtRp(draft.total);
+      $('#split-head-sub').textContent = (draft.title.trim() ? draft.title.trim() + ' · ' : '') + 'Seret teman ke tagihan';
+      $('#split-requested').textContent = fmtRp(requested);
+      $('#split-own').textContent = fmtRp(ppl[0] ? ppl[0].share : 0);
+    }
+    function renderFriends() {
+      var box = $('#split-friends');
+      if (!draft.friends.length) {
+        box.innerHTML = '<div class="split-empty-friends">Belum ada teman tersimpan. Ambil dari kontak HP atau tambah nama + foto di bawah.</div>';
+        return;
+      }
+      box.innerHTML = draft.friends.map(function (f, i) {
+        return '<div class="split-friend' + (f.included ? ' on' : '') + '" data-friend="' + i + '" tabindex="0" role="button" aria-pressed="' + (f.included ? 'true' : 'false') + '" title="Ketuk/seret untuk patungan. Tahan untuk hapus teman.">' +
+          '<span class="split-avatar">' + splitAvatarInner(f) + '</span>' +
+          '<span class="split-friend-name">' + esc(f.name) + '</span></div>';
+      }).join('');
+      $all('.split-friend', box).forEach(function (chip) {
+        var idx = parseInt(chip.dataset.friend, 10);
+        chip.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            draft.friends[idx].included = !draft.friends[idx].included;
+            renderFriends(); renderStage();
+          }
+        });
+        chip.addEventListener('pointerdown', function (e) {
+          var startX = e.clientX, startY = e.clientY, moved = false, longPressed = false;
+          try { chip.setPointerCapture(e.pointerId); } catch (err) { /* abaikan */ }
+          var longTimer = setTimeout(function () {
+            if (moved) return;
+            longPressed = true;
+            var f = draft.friends[idx];
+            if (f && confirm('Hapus ' + f.name + ' dari teman tersimpan?')) {
+              draft.friends.splice(idx, 1);
+              state.splitFriends = state.splitFriends.filter(function (x) { return x.id !== f.id; });
+              saveSplitFriends();
+              renderFriends(); renderStage();
+            }
+          }, 650);
+          function move(ev) {
+            var dx = ev.clientX - startX, dy = ev.clientY - startY;
+            if (Math.abs(dx) + Math.abs(dy) > 7) { moved = true; clearTimeout(longTimer); }
+            if (moved) {
+              chip.classList.add('dragging');
+              chip.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.04)';
+            }
+          }
+          function up(ev) {
+            clearTimeout(longTimer);
+            chip.removeEventListener('pointermove', move);
+            chip.removeEventListener('pointerup', up);
+            chip.removeEventListener('pointercancel', up);
+            chip.classList.remove('dragging');
+            chip.style.transform = '';
+            if (longPressed) return;
+            if (moved) {
+              var stage = $('#split-stage');
+              var r = stage ? stage.getBoundingClientRect() : null;
+              var over = r && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+              draft.friends[idx].included = !!over;
+            } else {
+              draft.friends[idx].included = !draft.friends[idx].included;
+            }
+            renderFriends(); renderStage();
+          }
+          chip.addEventListener('pointermove', move);
+          chip.addEventListener('pointerup', up);
+          chip.addEventListener('pointercancel', up);
+        });
+      });
+    }
+    function rememberFriend(friend) {
+      var i = state.splitFriends.findIndex(function (f) { return f.id === friend.id; });
+      var saved = { id: friend.id, name: friend.name, photo: friend.photo || null };
+      if (i >= 0) state.splitFriends[i] = saved;
+      else state.splitFriends.push(saved);
+      return saveSplitFriends();
+    }
+    function addFriend() {
+      var input = $('#split-friend-name');
+      var name = input.value.trim().slice(0, 24);
+      if (!name) { toast('Isi nama teman dulu.'); return; }
+      var existing = draft.friends.filter(function (f) { return f.name.toLowerCase() === name.toLowerCase(); })[0];
+      if (existing) {
+        existing.included = true;
+        if (pendingPhoto) existing.photo = pendingPhoto;
+        rememberFriend(existing);
+      } else {
+        var friend = { id: AlfaDB.uid('fr'), name: name, photo: pendingPhoto, included: true };
+        draft.friends.push(friend);
+        rememberFriend(friend);
+      }
+      pendingPhoto = null;
+      var photoBtn = $('#split-photo-btn');
+      if (photoBtn) photoBtn.textContent = 'Foto';
+      input.value = '';
+      renderFriends(); renderStage();
+      input.focus();
+    }
+    function pickContacts() {
+      if (!navigator.contacts || !navigator.contacts.select) {
+        toast('Browser ini belum mendukung ambil kontak. Tambah manual + foto saja.');
+        return;
+      }
+      navigator.contacts.select(['name', 'icon'], { multiple: true }).then(function (contacts) {
+        var jobs = (contacts || []).map(function (c) {
+          var name = c && c.name && c.name[0] ? String(c.name[0]).trim().slice(0, 24) : '';
+          if (!name) return Promise.resolve(null);
+          var icon = c.icon && c.icon[0] ? c.icon[0] : null;
+          return resizePhotoBlob(icon).catch(function () { return null; }).then(function (photo) {
+            return { name: name, photo: photo };
+          });
+        });
+        return Promise.all(jobs);
+      }).then(function (picked) {
+        var added = 0;
+        (picked || []).filter(Boolean).forEach(function (p) {
+          var existing = draft.friends.filter(function (f) { return f.name.toLowerCase() === p.name.toLowerCase(); })[0];
+          if (existing) {
+            if (p.photo && !existing.photo) existing.photo = p.photo;
+            rememberFriend(existing);
+          } else {
+            var friend = { id: AlfaDB.uid('fr'), name: p.name, photo: p.photo, included: false };
+            draft.friends.push(friend);
+            rememberFriend(friend);
+            added++;
+          }
+        });
+        renderFriends(); renderStage();
+        toast(added ? added + ' teman masuk. Ketuk avatarnya satu-satu.' : 'Kontak sudah ada di daftar teman.');
+      }).catch(function (e) {
+        if (e && e.name === 'AbortError') return;
+        toast('Ambil kontak gagal: ' + (e && e.message || e));
+      });
+    }
+    function saveDraft() {
+      var split = currentSplit();
+      return upsertSplit(split).then(function () { return split; });
+    }
+    var catOptions = outCats.map(function (c) {
+      return '<option value="' + esc(c.id) + '"' + (c.id === draft.cat ? ' selected' : '') + '>' + esc(c.icon + ' ' + c.name) + '</option>';
+    }).join('');
+    var walletOptions = state.wallets.map(function (w) {
+      return '<option value="' + esc(w.id) + '"' + (w.id === draft.wallet ? ' selected' : '') + '>' + esc(w.name) + '</option>';
+    }).join('');
+    openSheet(
+      '<div class="split-sheet">' +
+      '<div class="split-top"><div><div class="split-head-title" id="split-head-title">Split ' + esc(fmtRp(draft.total)) + '</div>' +
+      '<div class="split-head-sub" id="split-head-sub">Seret teman ke tagihan</div></div>' +
+      '<button type="button" class="split-close" id="split-close" aria-label="Tutup">×</button></div>' +
+      '<div class="split-edit-row">' +
+      '<input id="split-title" class="input" placeholder="Judul patungan" maxlength="60" value="' + esc(draft.title) + '" aria-label="Judul patungan">' +
+      '<input id="split-total" class="input" inputmode="numeric" placeholder="Total Rp" value="' + (draft.total || '') + '" aria-label="Total tagihan rupiah"></div>' +
+      '<div id="split-stage-wrap"></div>' +
+      '<div class="split-friends" id="split-friends"></div>' +
+      '<div class="split-friend-hint">Ketuk/seret avatar buat masukin. Tahan avatar buat hapus teman.</div>' +
+      '<div class="split-add-row"><input id="split-friend-name" class="input" placeholder="Nama teman" maxlength="24" autocomplete="off">' +
+      '<button type="button" class="split-add-btn" id="split-photo-btn">Foto</button>' +
+      '<input type="file" id="split-friend-photo" accept="image/*" hidden>' +
+      '<button type="button" class="split-add-btn" id="split-add-friend">+ Teman</button></div>' +
+      (navigator.contacts && navigator.contacts.select
+        ? '<div style="text-align:center;margin-top:10px"><button type="button" class="split-link-btn" id="split-contacts">Ambil dari kontak HP</button></div>'
+        : '') +
+      '<button type="button" class="split-request" id="split-share">Request <span id="split-requested">Rp 0</span></button>' +
+      '<div class="split-meta">Bagianku <strong id="split-own">Rp 0</strong></div>' +
+      '<div class="split-secondary"><button type="button" class="split-link-btn" id="split-save">Simpan saja</button>' +
+      (draft.sourceTxId ? '' : '<button type="button" class="split-link-btn" id="split-record">Catat bagianku</button>') +
+      '</div>' +
+      '<div class="split-options">' +
+      '<div><label>Kategori bagianku</label><select id="split-cat" class="input">' + catOptions + '</select></div>' +
+      '<div><label>Dompet</label><select id="split-wallet" class="input">' + walletOptions + '</select></div></div>' +
+      '<p class="split-meta">' + (draft.sourceTxId
+        ? 'Total tagihan sudah tercatat sebagai transaksi, jadi bagianku tidak dicatat lagi.'
+        : 'Catat bagianku hanya kalau total tagihan belum tercatat, supaya tidak dobel.') + '</p>' +
+      '</div>'
+    );
+    $('#split-close').addEventListener('click', closeSheet);
+    $('#split-title').addEventListener('input', function () { draft.title = this.value; renderStage(); });
+    $('#split-total').addEventListener('input', function () { draft.total = parseAmount(this.value); renderStage(); });
+    $('#split-total').addEventListener('blur', function () {
+      this.value = draft.total ? draft.total.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+    });
+    $('#split-add-friend').addEventListener('click', addFriend);
+    $('#split-photo-btn').addEventListener('click', function () { $('#split-friend-photo').click(); });
+    $('#split-friend-photo').addEventListener('change', function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      resizePhotoBlob(file).then(function (photo) {
+        pendingPhoto = photo;
+        $('#split-photo-btn').textContent = 'Foto ✓';
+        toast('Foto teman siap. Tinggal isi nama lalu + Teman.');
+      }).catch(function (e) { toast(e && e.message || 'Foto tidak bisa dibaca.'); });
+      this.value = '';
+    });
+    var contactsBtn = $('#split-contacts');
+    if (contactsBtn) contactsBtn.addEventListener('click', pickContacts);
+    $('#split-friend-name').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); addFriend(); }
+    });
+    $('#split-save').addEventListener('click', function () {
+      if (!validate()) return;
+      saveDraft().then(function () { renderAll(); closeSheet(); toast('Patungan disimpan.'); });
+    });
+    $('#split-share').addEventListener('click', function () {
+      if (!validate()) return;
+      saveDraft().then(function (split) {
+        renderAll();
+        return shareSplitText(split);
+      }).then(function () { closeSheet(); });
+    });
+    var recordBtn = $('#split-record');
+    if (recordBtn) recordBtn.addEventListener('click', function () {
+      if (!validate()) return;
+      recordBtn.disabled = true;
+      saveDraft().then(function (split) {
+        return recordOwnShare(split).then(function () { return split; });
+      }).then(function () {
+        return loadAll();
+      }).then(function () {
+        renderAll(); closeSheet(); toast('Bagianku tercatat. Patungan disimpan.');
+      }).catch(function (e) {
+        recordBtn.disabled = false;
+        toast('Gagal mencatat: ' + (e && e.message || e));
+      });
+    });
+    renderFriends();
+    renderStage();
+  }
+  function recordOwnShare(split) {
+    if (split.recordedTxId || split.sourceTxId) return Promise.resolve(split);
+    var self = (split.people || []).filter(function (p) { return p.self; })[0];
+    if (!self || !self.share) return Promise.resolve(split);
+    return AlfaDB.addTx({
+      amount: self.share,
+      type: 'out',
+      cat: split.cat || 'makan',
+      wallet: split.wallet || (state.wallets[0] && state.wallets[0].id) || 'tunai',
+      note: 'Patungan: ' + (split.title || 'tagihan'),
+      date: split.date || todayKey(),
+      source: 'patungan'
+    }).then(function (saved) {
+      split.recordedTxId = saved.id;
+      return upsertSplit(split).then(function () { return split; });
+    });
+  }
+  function openSplitDetail(id) {
+    var split = state.splits.filter(function (s) { return s.id === id; })[0];
+    if (!split) return;
+    var rows = (split.people || []).map(function (p, i) {
+      return '<div class="split-person-row"><div class="split-person-main">' +
+        '<span class="split-avatar">' + splitAvatarInner(p) + '</span>' +
+        '<span><span class="split-person-name">' + esc(p.self ? 'Kamu' : p.name) + '</span>' +
+        '<span class="split-person-sub" style="display:block">' + (p.self ? 'Bagianku' : (p.paid ? 'Lunas' : 'Belum bayar')) + '</span></span></div>' +
+        '<div style="display:flex;gap:8px;align-items:center"><strong>' + esc(fmtRp(p.share)) + '</strong>' +
+        (p.self ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-split-paid="' + i + '">' + (p.paid ? 'Belum' : 'Lunas') + '</button>') +
+        '</div></div>';
+    }).join('');
+    openSheet(
+      '<div class="split-sheet">' +
+      '<div class="split-top"><div><div class="split-head-title">Split ' + esc(fmtRp(split.total)) + '</div>' +
+      '<div class="split-head-sub">' + esc(split.title || 'Patungan') + ' · ' + esc(split.date || '') + ' · belum dibayar ' + esc(fmtRp(splitUnpaid(split))) + '</div></div>' +
+      '<button type="button" class="split-close" id="split-detail-close" aria-label="Tutup">×</button></div>' +
+      splitStageHtml(split.title || 'Patungan', split.total, split.people || []) +
+      '<div>' + rows + '</div>' +
+      '<button type="button" class="split-request" id="split-detail-share">Request ' + esc(fmtRp(splitUnpaid(split))) + '</button>' +
+      '<div class="split-secondary">' +
+      (!split.sourceTxId && !split.recordedTxId ? '<button type="button" class="split-link-btn" id="split-detail-record">Catat bagianku</button>' : '') +
+      '<button type="button" class="split-link-btn" id="split-detail-delete">Hapus patungan</button>' +
+      '</div></div>'
+    );
+    $('#split-detail-close').addEventListener('click', closeSheet);
+    $all('[data-split-paid]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = split.people[parseInt(b.dataset.splitPaid, 10)];
+        if (!p) return;
+        p.paid = !p.paid;
+        saveSplits().then(function () { renderAll(); openSplitDetail(id); });
+      });
+    });
+    $('#split-detail-share').addEventListener('click', function () { shareSplitText(split); });
+    var rec = $('#split-detail-record');
+    if (rec) rec.addEventListener('click', function () {
+      rec.disabled = true;
+      recordOwnShare(split).then(loadAll).then(function () {
+        renderAll(); closeSheet(); toast('Bagianku tercatat.');
+      }).catch(function (e) {
+        rec.disabled = false;
+        toast('Gagal mencatat: ' + (e && e.message || e));
+      });
+    });
+    $('#split-detail-delete').addEventListener('click', function () {
+      if (!confirm('Hapus patungan ini? Transaksi yang sudah tercatat tidak ikut terhapus.')) return;
+      state.splits = state.splits.filter(function (s) { return s.id !== id; });
+      saveSplits().then(function () { renderAll(); closeSheet(); toast('Patungan dihapus.'); });
     });
   }
 
@@ -1400,10 +1932,22 @@
         '<div class="field"><label>Catatan</label><input id="ed-note" class="input" value="' + esc(t.note || '') + '"></div>' +
         '<div class="field"><label>Tanggal</label><input id="ed-date" class="input" type="date" value="' + esc(t.date || '') + '"></div>' +
         '<div id="ed-receipt"></div>' +
+        (t.type === 'out' ? '<button class="btn btn-ghost btn-block" id="ed-split" style="margin-top:16px">Bagi patungan dari transaksi ini</button>' : '') +
         '<div style="display:flex;gap:8px;margin-top:16px">' +
         '<button class="btn btn-block" id="ed-save">Simpan</button>' +
         '<button class="btn btn-danger" id="ed-del">Hapus</button></div>'
       );
+      var splitBtn = $('#ed-split');
+      if (splitBtn) splitBtn.addEventListener('click', function () {
+        openSplitSheet({
+          title: t.note || catOf(t.cat).name,
+          total: t.amount,
+          date: t.date || todayKey(),
+          sourceTxId: t.id,
+          cat: t.cat,
+          wallet: t.wallet
+        });
+      });
       AlfaDB.getReceipt(id).then(function (r) {
         if (r && r.blob) {
           var url = URL.createObjectURL(r.blob);
@@ -1905,6 +2449,7 @@
   window.AlfaApp = {
     state: state, loadAll: loadAll, renderAll: renderAll,
     fmtRp: fmtRp, parseAmount: parseAmount, autoChargeSubs: autoChargeSubs,
+    splitShares: splitShares, openSplitSheet: openSplitSheet, openSplitDetail: openSplitDetail,
     refreshMarketPrices: refreshMarketPrices,
     parseVoiceSentence: parseVoiceSentence, parseIdWords: parseIdWords
   };
