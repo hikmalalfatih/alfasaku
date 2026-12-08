@@ -70,6 +70,7 @@
       '<button type="button" id="auth-seg-signup" class="' + (signup ? 'on' : '') + '">Buat akun</button>' +
       '</div>' +
       '<form id="auth-password-form" novalidate>' +
+      (signup ? '<label class="auth-label" for="auth-username">Username</label><input id="auth-username" class="auth-input" type="text" placeholder="maley" autocomplete="username">' : '') +
       '<label class="auth-label" for="auth-email">Email</label>' +
       '<input id="auth-email" class="auth-input" type="email" placeholder="nama@gmail.com" autocomplete="email">' +
       '<label class="auth-label" for="auth-pass">Kata sandi</label>' +
@@ -121,9 +122,10 @@
   function ensureProfile(client, user) {
     return client.from('profiles').select('*').eq('id', user.id).maybeSingle().then(function (res) {
       if (res.error) throw res.error;
-      if (res.data) { currentProfile = res.data; return res.data; }
-      var fallbackName = (user.email || 'Pengguna').split('@')[0];
-      return client.from('profiles').insert({ id: user.id, display_name: fallbackName }).select('*').single().then(function (ins) {
+      if (res.data) { currentProfile = res.data; var metaName = user.user_metadata && user.user_metadata.username; if (!res.data.username && metaName) { return client.from('profiles').update({ username: metaName, display_name: res.data.display_name || metaName, updated_at: new Date().toISOString() }).eq('id', user.id).select('*').single().then(function (upd) { if (!upd.error) currentProfile = upd.data; return currentProfile; }); } return res.data; }
+      var metaUsername = user.user_metadata && user.user_metadata.username;
+      var fallbackName = metaUsername || (user.email || 'Pengguna').split('@')[0];
+      return client.from('profiles').insert({ id: user.id, username: metaUsername || null, display_name: fallbackName }).select('*').single().then(function (ins) {
         if (ins.error) throw ins.error;
         currentProfile = ins.data;
         return ins.data;
@@ -413,16 +415,18 @@
     });
     var passForm = overlay.querySelector('#auth-password-form');
     if (passForm) {
+      var usernameEl = overlay.querySelector('#auth-username');
       var emailEl = overlay.querySelector('#auth-email');
       var passEl = overlay.querySelector('#auth-pass');
       var confirmEl = overlay.querySelector('#auth-pass-confirm');
       var submit = overlay.querySelector('#auth-password-submit');
       function passwordsMatch() { return !confirmEl || passEl.value === confirmEl.value; }
       function sync() {
-        submit.disabled = !(validEmail(emailEl.value) && passEl.value.length >= 6 && passwordsMatch());
+        submit.disabled = !((!usernameEl || /^[a-z0-9_]{3,24}$/.test(usernameEl.value.trim().toLowerCase())) && validEmail(emailEl.value) && passEl.value.length >= 6 && passwordsMatch());
         if (confirmEl && confirmEl.value && !passwordsMatch()) setError('Kata sandi tidak sama. Cek lagi.');
         else if (confirmEl) setError('');
       }
+      if (usernameEl) usernameEl.addEventListener('input', sync);
       emailEl.addEventListener('input', sync);
       passEl.addEventListener('input', sync);
       if (confirmEl) confirmEl.addEventListener('input', sync);
@@ -434,7 +438,7 @@
         var signup = !!confirmEl;
         getClient().then(function (client) {
           return signup
-            ? client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value })
+            ? client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value, options: { data: { username: usernameEl.value.trim().toLowerCase(), display_name: usernameEl.value.trim().toLowerCase() } } })
             : client.auth.signInWithPassword({ email: emailEl.value.trim(), password: passEl.value });
         }).then(function (res) {
           if (res.error) throw res.error;
@@ -446,8 +450,8 @@
         }).catch(function (err) { setError(err && /invalid login credentials/i.test(err.message || '') ? 'Email atau kata sandi salah. Kalau akun sudah pernah dibuat, pakai Lupa kata sandi.' : (err && err.message || 'Login gagal.')); });
       });
     }
-    var email = overlay.querySelector('#auth-email');
-    if (email) email.focus();
+    var firstField = overlay.querySelector('#auth-username') || overlay.querySelector('#auth-email');
+    if (firstField) firstField.focus();
   }
 
   function renderCard() {
