@@ -511,7 +511,7 @@
   function openPortal(required) {
     closePortal();
     authRequired = !!required;
-    mode = 'signin';
+    mode = 'password';
     overlay = document.createElement('div');
     overlay.className = 'auth-overlay';
     overlay.innerHTML = portalHtml();
