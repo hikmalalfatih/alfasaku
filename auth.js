@@ -242,7 +242,7 @@
         if (loginBtn) loginBtn.hidden = false;
         return null;
       }
-      if (loginBtn) loginBtn.hidden = true;
+      if (loginBtn) loginBtn.remove();
       return getClient().then(function (client) {
         return loadAccountData(client).then(function (data) {
           var uid = currentUser.id;
