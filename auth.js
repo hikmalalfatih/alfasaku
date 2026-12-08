@@ -73,6 +73,7 @@
       '</div>' +
       '<form id="auth-password-form" novalidate>' +
       (signup ? '<label class="auth-label" for="auth-username">Username</label><input id="auth-username" class="auth-input" type="text" placeholder="maley" autocomplete="username">' : '') +
+      (signup ? '<label class="auth-label" for="auth-avatar">Foto profil (opsional)</label><div class="auth-avatar-row"><img id="auth-avatar-preview" class="auth-avatar-preview" alt=""><input id="auth-avatar" class="auth-input" type="file" accept="image/*"></div>' : '') +
       '<label class="auth-label" for="auth-email">Email</label>' +
       '<input id="auth-email" class="auth-input" type="email" placeholder="nama@gmail.com" autocomplete="email">' +
       '<label class="auth-label" for="auth-pass">Kata sandi</label>' +
@@ -508,6 +509,18 @@
     if (firstField) firstField.focus();
   }
 
+  function welcomeHtml() {
+    var cards = ['Split Bill','Patungan','Profil teman','Request','Catat uang','Budget','Kekayaan','Langganan'];
+    return '<section class="auth-welcome"><div class="auth-welcome-logo">A</div><h1>Uang rapi,<br>patungan gampang.</h1><p>Catat pengeluaran, hubungkan profil teman, lalu bagi tagihan tanpa hitung manual.</p><div class="auth-welcome-stage"><div class="auth-welcome-ring">' + cards.map(function (c, i) { return '<div class="auth-welcome-card" style="--i:' + i + '">' + c + '</div>'; }).join('') + '</div></div><button class="auth-welcome-cta" id="auth-welcome-start" type="button">Mulai</button><button class="auth-welcome-signin" id="auth-welcome-signin" type="button">Sudah punya akun? <strong>Masuk</strong></button><p class="auth-terms">Dengan masuk, kamu menyetujui <a href="../terms.html" target="_blank" rel="noopener">Ketentuan Layanan</a> dan <a href="../privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a></p></section>';
+  }
+  function renderWelcome() {
+    if (!overlay) return;
+    overlay.classList.add('auth-welcome-open');
+    overlay.querySelector('#auth-center').innerHTML = welcomeHtml();
+    document.title = 'Selamat datang · AlfaSaku';
+    overlay.querySelector('#auth-welcome-start').addEventListener('click', function () { overlay.classList.remove('auth-welcome-open'); mode = 'password-signup'; renderCard(); });
+    overlay.querySelector('#auth-welcome-signin').addEventListener('click', function () { overlay.classList.remove('auth-welcome-open'); mode = 'password'; renderCard(); });
+  }
   function renderCard() {
     if (!overlay) return;
     var center = overlay.querySelector('#auth-center');
@@ -570,13 +583,13 @@
   function openPortal(required) {
     closePortal();
     authRequired = !!required;
-    mode = 'password';
+    mode = 'welcome';
     overlay = document.createElement('div');
     overlay.className = 'auth-overlay';
     overlay.innerHTML = portalHtml();
     document.body.appendChild(overlay);
     document.body.classList.add('auth-open');
-    window.setTimeout(renderCard, 450);
+    window.setTimeout(renderWelcome, 450);
   }
 
   document.addEventListener('DOMContentLoaded', function () {
