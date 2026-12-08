@@ -84,7 +84,14 @@
   document.addEventListener('DOMContentLoaded', function () {
     applyAppName();
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('../sw.js').catch(function () { /* offline tetap jalan */ });
+      navigator.serviceWorker.register('../sw.js').then(function (reg) {
+        if (reg.update) reg.update();
+      }).catch(function () { /* offline tetap jalan */ });
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (sessionStorage.getItem('alfasaku-sw-reloaded')) return;
+        sessionStorage.setItem('alfasaku-sw-reloaded', '1');
+        window.location.reload();
+      });
       /* Struk masuk lewat share_target: SW memberitahu app yang sedang terbuka. */
       navigator.serviceWorker.addEventListener('message', function (e) {
         if (e.data && e.data.type === 'alfasaku-share') {
