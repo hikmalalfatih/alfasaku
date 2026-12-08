@@ -67,6 +67,20 @@ grant select, insert, update, delete on public.splits to authenticated;
 grant select, insert, update, delete on public.split_participants to authenticated;
 grant all on public.profiles, public.friendships, public.splits, public.split_participants to service_role;
 
+
+create or replace function public.is_split_creator(p_split_id uuid)
+returns boolean language sql security definer stable set search_path = public as $$
+  select exists (select 1 from public.splits s where s.id = p_split_id and s.creator_id = auth.uid());
+$$;
+create or replace function public.is_split_participant(p_split_id uuid)
+returns boolean language sql security definer stable set search_path = public as $$
+  select exists (select 1 from public.split_participants sp where sp.split_id = p_split_id and sp.user_id = auth.uid());
+$$;
+revoke all on function public.is_split_creator(uuid) from public;
+revoke all on function public.is_split_participant(uuid) from public;
+grant execute on function public.is_split_creator(uuid) to authenticated;
+grant execute on function public.is_split_participant(uuid) to authenticated;
+
 drop policy if exists "profiles readable by signed-in users" on public.profiles;
 create policy "profiles readable by signed-in users"
   on public.profiles for select to authenticated using (true);
@@ -104,13 +118,7 @@ create policy "friendships delete by participants"
 drop policy if exists "splits readable by creator or participant" on public.splits;
 create policy "splits readable by creator or participant"
   on public.splits for select to authenticated
-  using (
-    creator_id = auth.uid()
-    or exists (
-      select 1 from public.split_participants sp
-      where sp.split_id = splits.id and sp.user_id = auth.uid()
-    )
-  );
+  using (creator_id = auth.uid() or public.is_split_participant(id));
 
 drop policy if exists "splits insert own" on public.splits;
 create policy "splits insert own"
@@ -128,48 +136,20 @@ create policy "splits delete own"
 drop policy if exists "participants readable by creator or self" on public.split_participants;
 create policy "participants readable by creator or self"
   on public.split_participants for select to authenticated
-  using (
-    user_id = auth.uid()
-    or exists (
-      select 1 from public.splits s
-      where s.id = split_participants.split_id and s.creator_id = auth.uid()
-    )
-  );
+  using (user_id = auth.uid() or public.is_split_creator(split_id));
 
 drop policy if exists "participants insert by split creator" on public.split_participants;
 create policy "participants insert by split creator"
   on public.split_participants for insert to authenticated
-  with check (
-    exists (
-      select 1 from public.splits s
-      where s.id = split_participants.split_id and s.creator_id = auth.uid()
-    )
-  );
+  with check (public.is_split_creator(split_id));
 
 drop policy if exists "participants update by creator or self" on public.split_participants;
 create policy "participants update by creator or self"
   on public.split_participants for update to authenticated
-  using (
-    user_id = auth.uid()
-    or exists (
-      select 1 from public.splits s
-      where s.id = split_participants.split_id and s.creator_id = auth.uid()
-    )
-  )
-  with check (
-    user_id = auth.uid()
-    or exists (
-      select 1 from public.splits s
-      where s.id = split_participants.split_id and s.creator_id = auth.uid()
-    )
-  );
+  using (user_id = auth.uid() or public.is_split_creator(split_id))
+  with check (user_id = auth.uid() or public.is_split_creator(split_id));
 
 drop policy if exists "participants delete by split creator" on public.split_participants;
 create policy "participants delete by split creator"
   on public.split_participants for delete to authenticated
-  using (
-    exists (
-      select 1 from public.splits s
-      where s.id = split_participants.split_id and s.creator_id = auth.uid()
-    )
-  );
+  using (public.is_split_creator(split_id));
