@@ -437,11 +437,11 @@
         }).then(function (res) {
           if (res.error) throw res.error;
           if (signup && !(res.data && res.data.session)) {
-            setError('Akun dibuat. Cek email buat konfirmasi, lalu masuk.');
+            setError('Akun mungkin sudah ada. Pindah ke Masuk, atau pakai Lupa kata sandi.');
             return null;
           }
           return afterLogin();
-        }).catch(function (err) { setError(err && err.message || 'Login gagal.'); });
+        }).catch(function (err) { setError(err && /invalid login credentials/i.test(err.message || '') ? 'Email atau kata sandi salah. Kalau akun sudah pernah dibuat, pakai Lupa kata sandi.' : (err && err.message || 'Login gagal.')); });
       });
     }
     var email = overlay.querySelector('#auth-email');
@@ -456,6 +456,54 @@
     center.innerHTML = isPassword ? passwordSheetHtml() : cardHtml();
     document.title = (mode === 'signup' || mode === 'password-signup' ? 'Buat akun' : 'Masuk') + ' · AlfaSaku';
     bindCard();
+  }
+
+
+  function resetCardHtml() {
+    return '<section class="auth-card" aria-label="Buat kata sandi baru">' +
+      '<h1>Kata sandi baru</h1>' +
+      '<p class="auth-sub">Buat kata sandi baru buat akun AlfaSaku kamu.</p>' +
+      '<form id="auth-reset-form" novalidate>' +
+      '<label class="auth-label" for="auth-new-pass">Kata sandi baru</label>' +
+      '<input id="auth-new-pass" class="auth-input" type="password" placeholder="Kata sandi baru" autocomplete="new-password">' +
+      '<label class="auth-label" for="auth-new-pass-confirm">Ulangi kata sandi</label>' +
+      '<input id="auth-new-pass-confirm" class="auth-input" type="password" placeholder="Ulangi kata sandi" autocomplete="new-password">' +
+      '<button type="submit" class="auth-primary" id="auth-reset-submit" disabled>Simpan kata sandi</button>' +
+      '</form><p class="auth-error" id="auth-error" hidden></p></section>';
+  }
+  function openResetPortal() {
+    closePortal();
+    mode = 'reset';
+    overlay = document.createElement('div');
+    overlay.className = 'auth-overlay';
+    overlay.innerHTML = portalHtml();
+    document.body.appendChild(overlay);
+    document.body.classList.add('auth-open');
+    window.setTimeout(function () {
+      if (!overlay) return;
+      overlay.querySelector('#auth-center').innerHTML = resetCardHtml();
+      var pass = overlay.querySelector('#auth-new-pass');
+      var confirm = overlay.querySelector('#auth-new-pass-confirm');
+      var submit = overlay.querySelector('#auth-reset-submit');
+      function syncReset() {
+        submit.disabled = !(pass.value.length >= 6 && pass.value === confirm.value);
+        setError(confirm.value && pass.value !== confirm.value ? 'Kata sandi tidak sama. Cek lagi.' : '');
+      }
+      pass.addEventListener('input', syncReset);
+      confirm.addEventListener('input', syncReset);
+      overlay.querySelector('#auth-reset-form').addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (submit.disabled) return;
+        getClient().then(function (client) {
+          return client.auth.updateUser({ password: pass.value });
+        }).then(function (res) {
+          if (res.error) throw res.error;
+          history.replaceState(null, '', window.location.pathname);
+          return afterLogin();
+        }).catch(function (err) { setError(err && err.message || 'Gagal simpan kata sandi.'); });
+      });
+      pass.focus();
+    }, 450);
   }
 
   function openPortal() {
@@ -473,6 +521,16 @@
     var btn = document.getElementById('btn-open-login');
     if (btn) btn.addEventListener('click', openPortal);
     renderAccountPanel();
+    if (backendConfigured()) {
+      getClient().then(function (client) {
+        client.auth.onAuthStateChange(function (event) {
+          if (event === 'PASSWORD_RECOVERY') openResetPortal();
+        });
+        if (/type=recovery/.test(window.location.hash) || /type=recovery/.test(window.location.search)) {
+          window.setTimeout(openResetPortal, 700);
+        }
+      }).catch(function () {});
+    }
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && overlay) closePortal();
     });
