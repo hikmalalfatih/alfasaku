@@ -75,6 +75,7 @@
       '<input id="auth-email" class="auth-input" type="email" placeholder="nama@gmail.com" autocomplete="email">' +
       '<label class="auth-label" for="auth-pass">Kata sandi</label>' +
       '<input id="auth-pass" class="auth-input" type="password" placeholder="Kata sandi" autocomplete="' + (signup ? 'new-password' : 'current-password') + '">' +
+      (signup ? '<p class="auth-hint">Minimal 6 karakter, harus ada huruf dan angka/karakter spesial.</p>' : '') +
       (signup
         ? '<label class="auth-label" for="auth-pass-confirm">Ulangi kata sandi</label>' +
           '<input id="auth-pass-confirm" class="auth-input" type="password" placeholder="Ulangi kata sandi" autocomplete="new-password">'
@@ -422,7 +423,7 @@
       var submit = overlay.querySelector('#auth-password-submit');
       function passwordsMatch() { return !confirmEl || passEl.value === confirmEl.value; }
       function sync() {
-        submit.disabled = !((!usernameEl || /^[a-z0-9_]{3,24}$/.test(usernameEl.value.trim().toLowerCase())) && validEmail(emailEl.value) && passEl.value.length >= 6 && passwordsMatch());
+        submit.disabled = !((!usernameEl || /^[a-z0-9_]{3,24}$/.test(usernameEl.value.trim().toLowerCase())) && validEmail(emailEl.value) && (!confirmEl ? passEl.value.length >= 6 : /^(?=.*[A-Za-z])(?=.*[0-9\W_]).{6,}$/.test(passEl.value)) && passwordsMatch());
         if (confirmEl && confirmEl.value && !passwordsMatch()) setError('Kata sandi tidak sama. Cek lagi.');
         else if (confirmEl) setError('');
       }
@@ -492,6 +493,7 @@
       '<form id="auth-reset-form" novalidate>' +
       '<label class="auth-label" for="auth-new-pass">Kata sandi baru</label>' +
       '<input id="auth-new-pass" class="auth-input" type="password" placeholder="Kata sandi baru" autocomplete="new-password">' +
+      '<p class="auth-hint">Minimal 6 karakter, harus ada huruf dan angka/karakter spesial.</p>' +
       '<label class="auth-label" for="auth-new-pass-confirm">Ulangi kata sandi</label>' +
       '<input id="auth-new-pass-confirm" class="auth-input" type="password" placeholder="Ulangi kata sandi" autocomplete="new-password">' +
       '<button type="submit" class="auth-primary" id="auth-reset-submit" disabled>Simpan kata sandi</button>' +
@@ -512,7 +514,7 @@
       var confirm = overlay.querySelector('#auth-new-pass-confirm');
       var submit = overlay.querySelector('#auth-reset-submit');
       function syncReset() {
-        submit.disabled = !(pass.value.length >= 6 && pass.value === confirm.value);
+        submit.disabled = !(/^(?=.*[A-Za-z])(?=.*[0-9\W_]).{6,}$/.test(pass.value) && pass.value === confirm.value);
         setError(confirm.value && pass.value !== confirm.value ? 'Kata sandi tidak sama. Cek lagi.' : '');
       }
       pass.addEventListener('input', syncReset);
