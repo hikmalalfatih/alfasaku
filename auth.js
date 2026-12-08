@@ -85,6 +85,7 @@
       '<button type="submit" class="auth-primary" id="auth-password-submit" disabled>' + (signup ? 'Buat akun' : 'Masuk') + '</button>' +
       '</form>' +
       '<p class="auth-error" id="auth-error" hidden></p>' +
+      '<p class="auth-terms">Dengan masuk, kamu menyetujui <a href="../terms.html" target="_blank" rel="noopener">Ketentuan Layanan</a> dan <a href="../privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a></p>' +
       '</section>';
   }
 
