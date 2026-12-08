@@ -54,7 +54,7 @@
         ? 'Sudah punya akun? <button type="button" id="auth-to-signin">Masuk</button>'
         : 'Belum punya akun? <button type="button" id="auth-to-signup">Buat akun</button>') + '</p>' +
       '<p class="auth-error" id="auth-error" hidden></p>' +
-      '<p class="auth-terms">Dengan masuk, kamu menyetujui <a href="#" id="auth-terms">Ketentuan Layanan</a> dan <a href="#" id="auth-privacy">Kebijakan Privasi</a></p>' +
+      '<p class="auth-terms">Dengan masuk, kamu menyetujui <a href="../terms.html" target="_blank" rel="noopener">Ketentuan Layanan</a> dan <a href="../privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a></p>' +
       '</section>';
   }
 
@@ -385,13 +385,6 @@
     if (toSignin) toSignin.addEventListener('click', function () { mode = 'signin'; renderCard(); });
     var passMode = overlay.querySelector('#auth-password-mode');
     if (passMode) passMode.addEventListener('click', function () { mode = 'password'; renderCard(); });
-    ['auth-terms', 'auth-privacy'].forEach(function (id) {
-      var a = overlay.querySelector('#' + id);
-      if (a) a.addEventListener('click', function (e) {
-        e.preventDefault();
-        setError('Dokumen ini disiapkan bareng backend login.');
-      });
-    });
     var form = overlay.querySelector('#auth-form');
     if (form) form.addEventListener('submit', function (e) {
       e.preventDefault();
