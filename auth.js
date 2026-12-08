@@ -376,6 +376,7 @@
     if (logout) logout.addEventListener('click', function () {
       client.auth.signOut().then(function () {
         currentUser = null; currentProfile = null;
+        openPortal(true);
         return renderAccountPanel();
       });
     });
