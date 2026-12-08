@@ -168,3 +168,21 @@ as $$
 $$;
 revoke all on function public.username_available(text) from public;
 grant execute on function public.username_available(text) to anon, authenticated;
+
+
+create or replace function public.search_profiles(query text)
+returns table (id uuid, username text, display_name text, avatar_url text)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id, p.username, p.display_name, p.avatar_url
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where p.id <> auth.uid()
+    and (lower(p.username) like '%' || lower(query) || '%' or lower(u.email) = lower(query))
+  limit 10;
+$$;
+revoke all on function public.search_profiles(text) from public;
+grant execute on function public.search_profiles(text) to authenticated;

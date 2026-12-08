@@ -254,7 +254,7 @@
             '<div class="field"><label>Username</label><input id="account-username" class="input" placeholder="maley" value="' + esc(currentProfile && currentProfile.username || '') + '"></div>' +
             '<div class="field"><label>Nama tampil</label><input id="account-display" class="input" placeholder="maley" value="' + esc(currentProfile && currentProfile.display_name || '') + '"></div>' +
             '<button class="btn btn-ghost btn-block" id="account-save-profile" type="button">Simpan profil</button>' +
-            '<div class="field" style="margin-top:16px"><label>Cari teman</label><div style="display:flex;gap:8px"><input id="account-search" class="input" placeholder="username teman"><button class="btn" id="account-search-btn" type="button">Cari</button></div></div>' +
+            '<div class="field" style="margin-top:16px"><label>Cari teman</label><div style="display:flex;gap:8px"><input id="account-search" class="input" placeholder="username/email teman"><button class="btn" id="account-search-btn" type="button">Cari</button></div></div>' +
             '<div id="account-search-results"></div>' +
             (incoming.length ? '<h3>Permintaan teman</h3>' + incoming.map(function (f) {
               return '<div class="row" style="margin:8px 0"><span>' + esc(profileName(f.requester)) + ' (@' + esc(f.requester && f.requester.username || '-') + ')</span><button class="btn btn-sm" data-accept-friend="' + esc(f.id) + '" type="button">Terima</button></div>';
@@ -303,13 +303,12 @@
       var q = document.getElementById('account-search').value.trim().toLowerCase().replace(/^@/, '');
       var box = document.getElementById('account-search-results');
       if (!q) { status('Isi username teman.'); return; }
-      client.from('profiles').select('id,username,display_name,avatar_url')
-        .ilike('username', '%' + q + '%').neq('id', currentUser.id).limit(10)
+      client.rpc('search_profiles', { query: q })
         .then(function (res) {
           if (res.error) throw res.error;
           box.innerHTML = (res.data || []).length ? res.data.map(function (p) {
             return '<div class="row" style="margin:8px 0"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span><button class="btn btn-sm" data-add-friend="' + esc(p.id) + '" type="button">Tambah</button></div>';
-          }).join('') : '<p class="small muted">Tidak ketemu.</p>';
+          }).join('') : '<p class="small" style="color:#d70015;font-weight:650">Username/email tidak tersedia.</p>';
           Array.prototype.forEach.call(box.querySelectorAll('[data-add-friend]'), function (btn) {
             btn.addEventListener('click', function () {
               client.from('friendships').insert({ requester_id: currentUser.id, addressee_id: btn.dataset.addFriend })

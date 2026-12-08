@@ -795,3 +795,6 @@ html,body{overflow-x:hidden}.landing-wrap{max-width:100%;overflow:hidden}.landin
 @media(max-width:420px){.landing-nav .logo img{width:26px;height:26px}.landing-nav .logo span{font-size:18px}.landing-actions .btn{padding:8px 11px;font-size:13px}.split-bubbles span{width:88px;height:88px;font-size:12px}}
 
 .auth-hint{margin:6px 2px 0;color:#6e6e73;font-size:12px;line-height:1.4}
+
+[hidden]{display:none!important}
+#account-panel{max-width:100%;overflow:hidden}#account-panel .row{flex-wrap:wrap;gap:8px}#account-panel .field{min-width:0}#account-search{min-width:0;flex:1}#account-search-btn{flex:0 0 auto}@media(max-width:640px){#account-panel .input{font-size:16px}#account-panel .btn{white-space:normal}}
