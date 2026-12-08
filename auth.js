@@ -16,6 +16,7 @@
   var overlay = null;
   var mode = 'signin'; // signin | signup | password | password-signup
   var authRequired = false;
+  var pendingAvatar = '';
 
   function closePortal() {
     authRequired = false;
@@ -47,6 +48,7 @@
         ? 'Buat akun buat request patungan<br>ke teman beneran.'
         : 'Patungan, gajian, tagihan. Semua tercatat di sini.') + '</p>' +
       '<form id="auth-form" novalidate>' +
+      (signup ? '<label class="auth-label" for="auth-avatar">Foto profil (opsional)</label><div class="auth-avatar-row"><img id="auth-avatar-preview" class="auth-avatar-preview" alt=""><input id="auth-avatar" class="auth-input" type="file" accept="image/*"></div>' : '') +
       '<label class="auth-label" for="auth-email">Email</label>' +
       '<input id="auth-email" class="auth-input" type="email" placeholder="nama@gmail.com" autocomplete="email" required>' +
       '<button type="submit" class="auth-primary">Kirim link masuk</button>' +
@@ -120,13 +122,34 @@
   function rupiah(n) {
     return 'Rp ' + Number(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   }
+  function readAvatarFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) { resolve(''); return; }
+      var img = new Image();
+      var url = URL.createObjectURL(file);
+      img.onload = function () {
+        var size = 256;
+        var canvas = document.createElement('canvas');
+        canvas.width = size; canvas.height = size;
+        var ctx = canvas.getContext('2d');
+        var scale = Math.max(size / img.width, size / img.height);
+        var w = img.width * scale, h = img.height * scale;
+        ctx.drawImage(img, (size - w) / 2, (size - h) / 2, w, h);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/jpeg', 0.82));
+      };
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
   function ensureProfile(client, user) {
     return client.from('profiles').select('*').eq('id', user.id).maybeSingle().then(function (res) {
       if (res.error) throw res.error;
-      if (res.data) { currentProfile = res.data; var metaName = user.user_metadata && user.user_metadata.username; if (!res.data.username && metaName) { return client.from('profiles').update({ username: metaName, display_name: res.data.display_name || metaName, updated_at: new Date().toISOString() }).eq('id', user.id).select('*').single().then(function (upd) { if (!upd.error) currentProfile = upd.data; return currentProfile; }); } return res.data; }
+      if (res.data) { currentProfile = res.data; var metaName = user.user_metadata && user.user_metadata.username;
+        var metaAvatar = user.user_metadata && user.user_metadata.avatar_url; if ((!res.data.username && metaName) || (!res.data.avatar_url && metaAvatar)) { return client.from('profiles').update({ username: res.data.username || metaName, display_name: res.data.display_name || metaName, avatar_url: res.data.avatar_url || metaAvatar, updated_at: new Date().toISOString() }).eq('id', user.id).select('*').single().then(function (upd) { if (!upd.error) currentProfile = upd.data; return currentProfile; }); } return res.data; }
       var metaUsername = user.user_metadata && user.user_metadata.username;
       var fallbackName = metaUsername || (user.email || 'Pengguna').split('@')[0];
-      return client.from('profiles').insert({ id: user.id, username: metaUsername || null, display_name: fallbackName }).select('*').single().then(function (ins) {
+      return client.from('profiles').insert({ id: user.id, username: metaUsername || null, display_name: fallbackName, avatar_url: (user.user_metadata && user.user_metadata.avatar_url) || null }).select('*').single().then(function (ins) {
         if (ins.error) throw ins.error;
         currentProfile = ins.data;
         return ins.data;
@@ -249,8 +272,10 @@
           var incoming = data.friendships.filter(function (f) { return f.status === 'pending' && f.addressee_id === uid; });
           var accepted = data.friendships.filter(function (f) { return f.status === 'accepted'; });
           var friends = accepted.map(function (f) { return f.requester_id === uid ? f.addressee : f.requester; }).filter(Boolean);
+          syncFriendsToDirectory(friends).catch(function () {});
           panel.innerHTML =
             '<div class="small" style="margin-bottom:12px">Masuk sebagai <strong>' + esc(currentUser.email || '') + '</strong></div>' +
+            '<div class="field"><label>Foto profil</label><div class="auth-avatar-row"><img id="account-avatar-preview" class="auth-avatar-preview" alt="" src="' + esc(currentProfile && currentProfile.avatar_url || '') + '"><input id="account-avatar" class="input" type="file" accept="image/*"></div></div>' +
             '<div class="field"><label>Username</label><input id="account-username" class="input" placeholder="maley" value="' + esc(currentProfile && currentProfile.username || '') + '"></div>' +
             '<div class="field"><label>Nama tampil</label><input id="account-display" class="input" placeholder="maley" value="' + esc(currentProfile && currentProfile.display_name || '') + '"></div>' +
             '<button class="btn btn-ghost btn-block" id="account-save-profile" type="button">Simpan profil</button>' +
@@ -261,7 +286,7 @@
             }).join('') : '') +
             '<h3>Teman akun</h3>' +
             (friends.length ? friends.map(function (p) {
-              return '<div class="row" style="margin:8px 0"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span></div>';
+              return '<div class="row" style="margin:8px 0;justify-content:flex-start"><img class="auth-avatar-preview" style="width:40px;height:40px" alt="" src="' + esc(p.avatar_url || '') + '"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span></div>';
             }).join('') + '<button class="btn btn-ghost btn-block" id="account-sync-friends" type="button">Sinkronkan ke daftar patungan</button>'
               : '<p class="small muted">Belum ada teman akun.</p>') +
             '<h3>Request patungan masuk</h3>' +
@@ -291,8 +316,7 @@
       var username = document.getElementById('account-username').value.trim().toLowerCase();
       var display = document.getElementById('account-display').value.trim();
       if (username && !/^[a-z0-9_]{3,24}$/.test(username)) { status('Username 3-24 karakter: huruf kecil, angka, underscore.'); return; }
-      client.from('profiles').update({ username: username || null, display_name: display || null, updated_at: new Date().toISOString() })
-        .eq('id', currentUser.id).select('*').single().then(function (res) {
+      readAvatarFile((document.getElementById('account-avatar') || {}).files && document.getElementById('account-avatar').files[0]).then(function (avatar) { return client.from('profiles').update({ username: username || null, display_name: display || null, avatar_url: avatar || (currentProfile && currentProfile.avatar_url) || null, updated_at: new Date().toISOString() }).eq('id', currentUser.id); }).select('*').single().then(function (res) {
           if (res.error) throw res.error;
           currentProfile = res.data;
           status('Profil tersimpan.');
@@ -307,7 +331,7 @@
         .then(function (res) {
           if (res.error) throw res.error;
           box.innerHTML = (res.data || []).length ? res.data.map(function (p) {
-            return '<div class="row" style="margin:8px 0"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span><button class="btn btn-sm" data-add-friend="' + esc(p.id) + '" type="button">Tambah</button></div>';
+            return '<div class="row" style="margin:8px 0"><span style="display:flex;align-items:center;gap:10px"><img class="auth-avatar-preview" style="width:40px;height:40px" alt="" src="' + esc(p.avatar_url || '') + '">' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span><button class="btn btn-sm" data-add-friend="' + esc(p.id) + '" type="button">Tambah</button></div>';
           }).join('') : '<p class="small" style="color:#d70015;font-weight:650">Username/email tidak tersedia.</p>';
           Array.prototype.forEach.call(box.querySelectorAll('[data-add-friend]'), function (btn) {
             btn.addEventListener('click', function () {
@@ -426,6 +450,14 @@
         if (confirmEl && confirmEl.value && !passwordsMatch()) setError('Kata sandi tidak sama. Cek lagi.');
         else if (confirmEl) setError('');
       }
+      var avatarEl = overlay.querySelector('#auth-avatar');
+      if (avatarEl) avatarEl.addEventListener('change', function () {
+        readAvatarFile(avatarEl.files && avatarEl.files[0]).then(function (avatar) {
+          pendingAvatar = avatar;
+          var preview = overlay.querySelector('#auth-avatar-preview');
+          if (preview) preview.src = avatar;
+        }).catch(function () { setError('Foto profil gagal dibaca.'); });
+      });
       if (usernameEl) {
         var usernameTimer = null;
         usernameEl.addEventListener('input', function () {
@@ -458,7 +490,7 @@
           return client.rpc('username_available', { candidate: usernameEl.value.trim().toLowerCase() }).then(function (check) {
             if (check.error) throw check.error;
             if (check.data === false) throw new Error('Username sudah dipakai. Coba yang lain.');
-            return client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value, options: { data: { username: usernameEl.value.trim().toLowerCase(), display_name: usernameEl.value.trim().toLowerCase() } } })
+            return client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value, options: { data: { username: usernameEl.value.trim().toLowerCase(), display_name: usernameEl.value.trim().toLowerCase(), avatar_url: pendingAvatar || null } } })
             });
         }).then(function (res) {
           if (res.error) throw res.error;
