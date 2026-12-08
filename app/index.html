@@ -26,7 +26,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
 <title>AlfaSaku — Catat uangmu. Gratis selamanya.</title>
-<link rel="stylesheet" href="../styles.css?v=10">
+<link rel="stylesheet" href="../styles.css?v=11">
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"AlfaSaku","applicationCategory":"FinanceApplication","operatingSystem":"Web","url":"https://alfasaku.my.id/","offers":{"@type":"Offer","price":"0","priceCurrency":"IDR"},"author":{"@type":"Person","name":"Hikmal Alfatih","url":"https://hikmalalfatih.github.io/","sameAs":["https://github.com/hikmalalfatih","https://linkedin.com/in/hikmalalfatih"]},"inLanguage":"id","description":"Pencatat keuangan gratis selamanya. Datamu tersimpan di perangkatmu sendiri."}
 </script>
@@ -181,6 +181,13 @@
   <section class="view" id="view-settings">
     <h1>Pengaturan</h1>
 
+    <h2>Akun &amp; patungan teman</h2>
+    <div class="card">
+      <div style="font-weight:800">Request patungan ke teman beneran</div>
+      <p class="small muted" style="margin:6px 0 12px">Masuk pakai kode email atau kata sandi. Backend login sedang disiapkan.</p>
+      <button class="btn btn-block" id="btn-open-login" type="button">Masuk / Buat akun</button>
+    </div>
+
     <h2>Dompet</h2>
     <div class="card"><div id="wallet-list"></div>
       <button class="btn btn-ghost btn-sm" id="btn-add-wallet" style="margin-top:12px">+ Tambah Dompet</button>
@@ -287,6 +294,7 @@
 <script src="../gmail.js"></script>
 <script src="../backup.js"></script>
 <script src="../prices.js"></script>
+<script src="../auth.js"></script>
 <script src="../app.js"></script>
 </body>
 </html>
