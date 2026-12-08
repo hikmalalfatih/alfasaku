@@ -3,7 +3,7 @@
    spinner -> kartu swap instan, tanpa stagger/slide/fade/scale,
    hanya focus ring email yang fade ~130ms, error muncul instan,
    ganti mode instan, password berupa sheet akun terpisah.
-   Backend auth belum aktif: submit valid menampilkan status setup. */
+   Backend Supabase: kode email, kata sandi, profil, teman, request patungan. */
 (function () {
   'use strict';
 
@@ -93,6 +93,307 @@
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
   }
 
+
+  var clientPromise = null;
+  var pendingEmail = '';
+  var currentUser = null;
+  var currentProfile = null;
+
+  function config() { return window.ALFA_CONFIG || {}; }
+  function backendConfigured() {
+    return !!(config().SUPABASE_URL && config().SUPABASE_ANON_KEY);
+  }
+  function getClient() {
+    if (window.__ALFA_SUPABASE_CLIENT__) return Promise.resolve(window.__ALFA_SUPABASE_CLIENT__);
+    if (!backendConfigured()) return Promise.reject(new Error('Backend login belum tersambung. Isi Supabase URL dan publishable key di config.'));
+    if (!clientPromise) {
+      clientPromise = import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm').then(function (mod) {
+        return mod.createClient(config().SUPABASE_URL, config().SUPABASE_ANON_KEY);
+      });
+    }
+    return clientPromise;
+  }
+  function rupiah(n) {
+    return 'Rp ' + Number(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+  function ensureProfile(client, user) {
+    return client.from('profiles').select('*').eq('id', user.id).maybeSingle().then(function (res) {
+      if (res.error) throw res.error;
+      if (res.data) { currentProfile = res.data; return res.data; }
+      var fallbackName = (user.email || 'Pengguna').split('@')[0];
+      return client.from('profiles').insert({ id: user.id, display_name: fallbackName }).select('*').single().then(function (ins) {
+        if (ins.error) throw ins.error;
+        currentProfile = ins.data;
+        return ins.data;
+      });
+    });
+  }
+  function refreshSession() {
+    if (!backendConfigured() && !window.__ALFA_SUPABASE_CLIENT__) {
+      currentUser = null; currentProfile = null;
+      return Promise.resolve(null);
+    }
+    return getClient().then(function (client) {
+      return client.auth.getSession().then(function (res) {
+        if (res.error) throw res.error;
+        currentUser = res.data && res.data.session ? res.data.session.user : null;
+        if (!currentUser) { currentProfile = null; return null; }
+        return ensureProfile(client, currentUser).then(function () { return currentUser; });
+      });
+    });
+  }
+  function afterLogin() {
+    return refreshSession().then(function () {
+      closePortal();
+      return renderAccountPanel();
+    });
+  }
+  function codeCardHtml() {
+    return '<section class="auth-card" aria-label="Kode masuk">' +
+      '<button type="button" class="auth-back" id="auth-close" aria-label="Kembali ke AlfaSaku">‹</button>' +
+      '<h1>Masukkan kode</h1>' +
+      '<p class="auth-sub">Kode dikirim ke ' + esc(pendingEmail) + '.</p>' +
+      '<form id="auth-code-form" novalidate>' +
+      '<label class="auth-label" for="auth-code">Kode 6 digit</label>' +
+      '<input id="auth-code" class="auth-input" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="6">' +
+      '<button type="submit" class="auth-primary">Verifikasi</button>' +
+      '<button type="button" class="auth-secondary" id="auth-resend-code">Kirim ulang kode</button>' +
+      '</form>' +
+      '<p class="auth-error" id="auth-error" hidden></p>' +
+      '</section>';
+  }
+  function bindCodeCard() {
+    var close = overlay.querySelector('#auth-close');
+    if (close) close.addEventListener('click', closePortal);
+    var form = overlay.querySelector('#auth-code-form');
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var code = overlay.querySelector('#auth-code').value.trim();
+      if (!/^\d{6}$/.test(code)) { setError('Isi kode 6 digit dari email.'); return; }
+      getClient().then(function (client) {
+        return client.auth.verifyOtp({ email: pendingEmail, token: code, type: 'email' });
+      }).then(function (res) {
+        if (res.error) throw res.error;
+        return afterLogin();
+      }).catch(function (err) { setError(err && err.message || 'Kode tidak valid.'); });
+    });
+    overlay.querySelector('#auth-resend-code').addEventListener('click', function () {
+      sendEmailCode(pendingEmail, mode === 'signup').then(function () {
+        setError('Kode baru dikirim.');
+      }).catch(function (err) { setError(err && err.message || 'Gagal kirim ulang kode.'); });
+    });
+    overlay.querySelector('#auth-code').focus();
+  }
+  function renderCodeCard() {
+    overlay.classList.remove('auth-password-open');
+    overlay.querySelector('#auth-center').innerHTML = codeCardHtml();
+    bindCodeCard();
+  }
+  function sendEmailCode(email, signup) {
+    return getClient().then(function (client) {
+      return client.auth.signInWithOtp({
+        email: email,
+        options: {
+          shouldCreateUser: !!signup,
+          emailRedirectTo: window.location.origin + '/app/'
+        }
+      });
+    }).then(function (res) {
+      if (res.error) throw res.error;
+      pendingEmail = email;
+      return res;
+    });
+  }
+  function syncFriendsToDirectory(friends) {
+    if (!window.AlfaDB) return Promise.resolve(0);
+    return AlfaDB.kvGet('split-friends-v1').then(function (existing) {
+      var list = Array.isArray(existing) ? existing.slice() : [];
+      friends.forEach(function (p) {
+        var name = p.display_name || p.username || 'Teman';
+        var i = list.findIndex(function (f) { return f.userId === p.id; });
+        var saved = {
+          id: i >= 0 ? list[i].id : 'fr_' + p.id.slice(0, 8),
+          userId: p.id,
+          name: name,
+          photo: p.avatar_url || (i >= 0 ? list[i].photo : null)
+        };
+        if (i >= 0) list[i] = saved; else list.push(saved);
+      });
+      return AlfaDB.kvSet('split-friends-v1', list.slice(0, 100)).then(function () { return friends.length; });
+    });
+  }
+  function loadAccountData(client) {
+    var uid = currentUser.id;
+    return Promise.all([
+      client.from('friendships')
+        .select('*, requester:profiles!friendships_requester_id_fkey(id,username,display_name,avatar_url), addressee:profiles!friendships_addressee_id_fkey(id,username,display_name,avatar_url)')
+        .or('requester_id.eq.' + uid + ',addressee_id.eq.' + uid),
+      client.from('split_participants')
+        .select('*, splits(id,title,total,creator_id,created_at)')
+        .eq('user_id', uid)
+        .order('created_at', { ascending: false })
+    ]).then(function (results) {
+      if (results[0].error) throw results[0].error;
+      if (results[1].error) throw results[1].error;
+      return { friendships: results[0].data || [], inbox: results[1].data || [] };
+    });
+  }
+  function profileName(p) { return p ? (p.display_name || p.username || 'Teman') : 'Teman'; }
+  function renderAccountPanel() {
+    var panel = document.getElementById('account-panel');
+    var loginBtn = document.getElementById('btn-open-login');
+    if (!panel) return Promise.resolve();
+    if (!backendConfigured() && !window.__ALFA_SUPABASE_CLIENT__) {
+      panel.innerHTML = '<p class="small muted" style="margin:0 0 12px">Backend belum tersambung. Isi Supabase URL dan publishable key setelah setup.</p>';
+      if (loginBtn) loginBtn.hidden = false;
+      return Promise.resolve();
+    }
+    panel.innerHTML = '<p class="small muted" style="margin:0 0 12px">Memuat akun…</p>';
+    return refreshSession().then(function () {
+      if (!currentUser) {
+        panel.innerHTML = '<p class="small muted" style="margin:0 0 12px">Belum masuk.</p>';
+        if (loginBtn) loginBtn.hidden = false;
+        return null;
+      }
+      if (loginBtn) loginBtn.hidden = true;
+      return getClient().then(function (client) {
+        return loadAccountData(client).then(function (data) {
+          var uid = currentUser.id;
+          var incoming = data.friendships.filter(function (f) { return f.status === 'pending' && f.addressee_id === uid; });
+          var accepted = data.friendships.filter(function (f) { return f.status === 'accepted'; });
+          var friends = accepted.map(function (f) { return f.requester_id === uid ? f.addressee : f.requester; }).filter(Boolean);
+          panel.innerHTML =
+            '<div class="small" style="margin-bottom:12px">Masuk sebagai <strong>' + esc(currentUser.email || '') + '</strong></div>' +
+            '<div class="field"><label>Username</label><input id="account-username" class="input" placeholder="maley" value="' + esc(currentProfile && currentProfile.username || '') + '"></div>' +
+            '<div class="field"><label>Nama tampil</label><input id="account-display" class="input" placeholder="maley" value="' + esc(currentProfile && currentProfile.display_name || '') + '"></div>' +
+            '<button class="btn btn-ghost btn-block" id="account-save-profile" type="button">Simpan profil</button>' +
+            '<div class="field" style="margin-top:16px"><label>Cari teman</label><div style="display:flex;gap:8px"><input id="account-search" class="input" placeholder="username teman"><button class="btn" id="account-search-btn" type="button">Cari</button></div></div>' +
+            '<div id="account-search-results"></div>' +
+            (incoming.length ? '<h3>Permintaan teman</h3>' + incoming.map(function (f) {
+              return '<div class="row" style="margin:8px 0"><span>' + esc(profileName(f.requester)) + ' (@' + esc(f.requester && f.requester.username || '-') + ')</span><button class="btn btn-sm" data-accept-friend="' + esc(f.id) + '" type="button">Terima</button></div>';
+            }).join('') : '') +
+            '<h3>Teman akun</h3>' +
+            (friends.length ? friends.map(function (p) {
+              return '<div class="row" style="margin:8px 0"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span></div>';
+            }).join('') + '<button class="btn btn-ghost btn-block" id="account-sync-friends" type="button">Sinkronkan ke daftar patungan</button>'
+              : '<p class="small muted">Belum ada teman akun.</p>') +
+            '<h3>Request patungan masuk</h3>' +
+            (data.inbox.length ? data.inbox.map(function (item) {
+              var s = item.splits || {};
+              return '<div class="row" style="margin:8px 0;align-items:flex-start"><span><strong>' + esc(s.title || 'Patungan') + '</strong><br><span class="small muted">' + esc(rupiah(item.share)) + ' · ' + esc(item.status) + '</span></span>' +
+                (item.status === 'pending' ? '<button class="btn btn-sm" data-pay-split="' + esc(item.split_id) + '" type="button">Tandai dibayar</button>' : '') + '</div>';
+            }).join('') : '<p class="small muted">Belum ada request masuk.</p>') +
+            '<p class="small muted" id="account-status" style="min-height:18px"></p>' +
+            '<button class="btn btn-ghost btn-block" id="account-logout" type="button">Keluar</button>';
+          bindAccountPanel(client, friends);
+          return null;
+        });
+      });
+    }).catch(function (err) {
+      panel.innerHTML = '<p class="small" style="color:#d70015;margin:0 0 12px">' + esc(err && err.message || err) + '</p>';
+      if (loginBtn) loginBtn.hidden = false;
+    });
+  }
+  function bindAccountPanel(client, friends) {
+    function status(msg) {
+      var el = document.getElementById('account-status');
+      if (el) el.textContent = msg || '';
+    }
+    var save = document.getElementById('account-save-profile');
+    if (save) save.addEventListener('click', function () {
+      var username = document.getElementById('account-username').value.trim().toLowerCase();
+      var display = document.getElementById('account-display').value.trim();
+      if (username && !/^[a-z0-9_]{3,24}$/.test(username)) { status('Username 3-24 karakter: huruf kecil, angka, underscore.'); return; }
+      client.from('profiles').update({ username: username || null, display_name: display || null, updated_at: new Date().toISOString() })
+        .eq('id', currentUser.id).select('*').single().then(function (res) {
+          if (res.error) throw res.error;
+          currentProfile = res.data;
+          status('Profil tersimpan.');
+        }).catch(function (err) { status(err && err.message || 'Gagal simpan profil.'); });
+    });
+    var searchBtn = document.getElementById('account-search-btn');
+    if (searchBtn) searchBtn.addEventListener('click', function () {
+      var q = document.getElementById('account-search').value.trim().toLowerCase().replace(/^@/, '');
+      var box = document.getElementById('account-search-results');
+      if (!q) { status('Isi username teman.'); return; }
+      client.from('profiles').select('id,username,display_name,avatar_url')
+        .ilike('username', '%' + q + '%').neq('id', currentUser.id).limit(10)
+        .then(function (res) {
+          if (res.error) throw res.error;
+          box.innerHTML = (res.data || []).length ? res.data.map(function (p) {
+            return '<div class="row" style="margin:8px 0"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span><button class="btn btn-sm" data-add-friend="' + esc(p.id) + '" type="button">Tambah</button></div>';
+          }).join('') : '<p class="small muted">Tidak ketemu.</p>';
+          Array.prototype.forEach.call(box.querySelectorAll('[data-add-friend]'), function (btn) {
+            btn.addEventListener('click', function () {
+              client.from('friendships').insert({ requester_id: currentUser.id, addressee_id: btn.dataset.addFriend })
+                .then(function (ins) {
+                  if (ins.error) throw ins.error;
+                  status('Permintaan teman terkirim.');
+                  btn.disabled = true;
+                }).catch(function (err) { status(err && err.message || 'Gagal tambah teman.'); });
+            });
+          });
+        }).catch(function (err) { status(err && err.message || 'Pencarian gagal.'); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-accept-friend]'), function (btn) {
+      btn.addEventListener('click', function () {
+        client.from('friendships').update({ status: 'accepted', updated_at: new Date().toISOString() })
+          .eq('id', btn.dataset.acceptFriend).then(function (res) {
+            if (res.error) throw res.error;
+            return renderAccountPanel();
+          }).catch(function (err) { status(err && err.message || 'Gagal terima teman.'); });
+      });
+    });
+    var sync = document.getElementById('account-sync-friends');
+    if (sync) sync.addEventListener('click', function () {
+      syncFriendsToDirectory(friends).then(function (count) {
+        status(count + ' teman akun masuk daftar patungan. Buka patungan lagi.');
+      }).catch(function (err) { status(err && err.message || 'Sinkron gagal.'); });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pay-split]'), function (btn) {
+      btn.addEventListener('click', function () {
+        client.from('split_participants')
+          .update({ status: 'paid', paid_at: new Date().toISOString() })
+          .eq('split_id', btn.dataset.paySplit).eq('user_id', currentUser.id)
+          .then(function (res) {
+            if (res.error) throw res.error;
+            return renderAccountPanel();
+          }).catch(function (err) { status(err && err.message || 'Gagal tandai dibayar.'); });
+      });
+    });
+    var logout = document.getElementById('account-logout');
+    if (logout) logout.addEventListener('click', function () {
+      client.auth.signOut().then(function () {
+        currentUser = null; currentProfile = null;
+        return renderAccountPanel();
+      });
+    });
+  }
+  function sendSplitRequest(split) {
+    var people = (split.people || []).filter(function (p) { return !p.self && p.userId; });
+    if (!people.length) return Promise.reject(new Error('Tidak ada teman akun di patungan ini.'));
+    return getClient().then(function (client) {
+      return refreshSession().then(function () {
+        if (!currentUser) throw new Error('Masuk dulu buat request ke teman akun.');
+        return client.from('splits').insert({
+          creator_id: currentUser.id,
+          title: split.title || 'Patungan',
+          total: split.total
+        }).select('*').single().then(function (res) {
+          if (res.error) throw res.error;
+          var rows = people.map(function (p) {
+            return { split_id: res.data.id, user_id: p.userId, name: p.name, share: p.share };
+          });
+          return client.from('split_participants').insert(rows).then(function (ins) {
+            if (ins.error) throw ins.error;
+            return { splitId: res.data.id, count: rows.length };
+          });
+        });
+      });
+    });
+  }
+
+
   function bindCard() {
     var close = overlay.querySelector('#auth-close');
     if (close) close.addEventListener('click', closePortal);
@@ -112,9 +413,10 @@
     var form = overlay.querySelector('#auth-form');
     if (form) form.addEventListener('submit', function (e) {
       e.preventDefault();
-      var email = overlay.querySelector('#auth-email').value;
+      var email = overlay.querySelector('#auth-email').value.trim();
       if (!validEmail(email)) { setError('Isi alamat email yang valid.'); return; }
-      setError('Backend login belum aktif. Portal ini siap disambungkan ke Supabase.');
+      sendEmailCode(email, mode === 'signup').then(renderCodeCard)
+        .catch(function (err) { setError(err && err.message || 'Gagal kirim kode.'); });
     });
     var segIn = overlay.querySelector('#auth-seg-signin');
     if (segIn) segIn.addEventListener('click', function () { mode = 'password'; renderCard(); });
@@ -123,7 +425,14 @@
     var forgot = overlay.querySelector('#auth-forgot');
     if (forgot) forgot.addEventListener('click', function (e) {
       e.preventDefault();
-      setError('Reset kata sandi aktif setelah backend login tersambung.');
+      var email = overlay.querySelector('#auth-email').value.trim();
+      if (!validEmail(email)) { setError('Isi email dulu buat reset kata sandi.'); return; }
+      getClient().then(function (client) {
+        return client.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/app/' });
+      }).then(function (res) {
+        if (res.error) throw res.error;
+        setError('Link reset kata sandi dikirim ke email.');
+      }).catch(function (err) { setError(err && err.message || 'Gagal kirim reset.'); });
     });
     var passForm = overlay.querySelector('#auth-password-form');
     if (passForm) {
@@ -145,7 +454,19 @@
         e.preventDefault();
         if (confirmEl && !passwordsMatch()) { setError('Kata sandi tidak sama. Cek lagi.'); return; }
         if (submit.disabled) return;
-        setError('Backend login belum aktif. Portal ini siap disambungkan ke Supabase.');
+        var signup = !!confirmEl;
+        getClient().then(function (client) {
+          return signup
+            ? client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value })
+            : client.auth.signInWithPassword({ email: emailEl.value.trim(), password: passEl.value });
+        }).then(function (res) {
+          if (res.error) throw res.error;
+          if (signup && !(res.data && res.data.session)) {
+            setError('Akun dibuat. Cek email buat konfirmasi, lalu masuk.');
+            return null;
+          }
+          return afterLogin();
+        }).catch(function (err) { setError(err && err.message || 'Login gagal.'); });
       });
     }
     var email = overlay.querySelector('#auth-email');
@@ -176,10 +497,11 @@
   document.addEventListener('DOMContentLoaded', function () {
     var btn = document.getElementById('btn-open-login');
     if (btn) btn.addEventListener('click', openPortal);
+    renderAccountPanel();
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && overlay) closePortal();
     });
   });
 
-  window.AlfaAuth = { open: openPortal, close: closePortal };
+  window.AlfaAuth = { open: openPortal, close: closePortal, sendSplitRequest: sendSplitRequest, renderAccountPanel: renderAccountPanel };
 })();

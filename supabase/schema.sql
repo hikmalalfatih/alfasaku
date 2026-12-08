@@ -1,0 +1,175 @@
+-- AlfaSaku backend MVP: akun, teman, request patungan.
+-- Jalankan di Supabase SQL Editor pada project khusus AlfaSaku.
+-- Data transaksi tetap lokal; server hanya menyimpan akun/profil/teman/request.
+
+create extension if not exists citext;
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username citext unique,
+  display_name text,
+  avatar_url text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint profiles_username_format check (
+    username is null or username::text ~ '^[a-z0-9_]{3,24}$'
+  )
+);
+
+create table if not exists public.friendships (
+  id uuid primary key default gen_random_uuid(),
+  requester_id uuid not null references public.profiles(id) on delete cascade,
+  addressee_id uuid not null references public.profiles(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending','accepted','blocked')),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint friendships_not_self check (requester_id <> addressee_id),
+  constraint friendships_unique_pair unique (requester_id, addressee_id)
+);
+
+create table if not exists public.splits (
+  id uuid primary key default gen_random_uuid(),
+  creator_id uuid not null references public.profiles(id) on delete cascade,
+  title text not null,
+  total bigint not null check (total > 0),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.split_participants (
+  split_id uuid not null references public.splits(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  name text not null,
+  share bigint not null check (share >= 0),
+  status text not null default 'pending' check (status in ('pending','paid','declined')),
+  paid_at timestamptz,
+  created_at timestamptz not null default now(),
+  primary key (split_id, user_id)
+);
+
+create index if not exists friendships_addressee_status_idx
+  on public.friendships(addressee_id, status);
+create index if not exists friendships_requester_status_idx
+  on public.friendships(requester_id, status);
+create index if not exists splits_creator_created_idx
+  on public.splits(creator_id, created_at desc);
+create index if not exists split_participants_user_status_idx
+  on public.split_participants(user_id, status);
+
+alter table public.profiles enable row level security;
+alter table public.friendships enable row level security;
+alter table public.splits enable row level security;
+alter table public.split_participants enable row level security;
+
+-- Tabel baru di public tidak otomatis dapat akses Data API: grant eksplisit.
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select, insert, update, delete on public.friendships to authenticated;
+grant select, insert, update, delete on public.splits to authenticated;
+grant select, insert, update, delete on public.split_participants to authenticated;
+grant all on public.profiles, public.friendships, public.splits, public.split_participants to service_role;
+
+drop policy if exists "profiles readable by signed-in users" on public.profiles;
+create policy "profiles readable by signed-in users"
+  on public.profiles for select to authenticated using (true);
+
+drop policy if exists "profiles insert own" on public.profiles;
+create policy "profiles insert own"
+  on public.profiles for insert to authenticated with check (id = auth.uid());
+
+drop policy if exists "profiles update own" on public.profiles;
+create policy "profiles update own"
+  on public.profiles for update to authenticated
+  using (id = auth.uid()) with check (id = auth.uid());
+
+drop policy if exists "friendships readable by participants" on public.friendships;
+create policy "friendships readable by participants"
+  on public.friendships for select to authenticated
+  using (requester_id = auth.uid() or addressee_id = auth.uid());
+
+drop policy if exists "friendships insert as requester" on public.friendships;
+create policy "friendships insert as requester"
+  on public.friendships for insert to authenticated
+  with check (requester_id = auth.uid() and status = 'pending');
+
+drop policy if exists "friendships update by participants" on public.friendships;
+create policy "friendships update by participants"
+  on public.friendships for update to authenticated
+  using (requester_id = auth.uid() or addressee_id = auth.uid())
+  with check (requester_id = auth.uid() or addressee_id = auth.uid());
+
+drop policy if exists "friendships delete by participants" on public.friendships;
+create policy "friendships delete by participants"
+  on public.friendships for delete to authenticated
+  using (requester_id = auth.uid() or addressee_id = auth.uid());
+
+drop policy if exists "splits readable by creator or participant" on public.splits;
+create policy "splits readable by creator or participant"
+  on public.splits for select to authenticated
+  using (
+    creator_id = auth.uid()
+    or exists (
+      select 1 from public.split_participants sp
+      where sp.split_id = splits.id and sp.user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "splits insert own" on public.splits;
+create policy "splits insert own"
+  on public.splits for insert to authenticated with check (creator_id = auth.uid());
+
+drop policy if exists "splits update own" on public.splits;
+create policy "splits update own"
+  on public.splits for update to authenticated
+  using (creator_id = auth.uid()) with check (creator_id = auth.uid());
+
+drop policy if exists "splits delete own" on public.splits;
+create policy "splits delete own"
+  on public.splits for delete to authenticated using (creator_id = auth.uid());
+
+drop policy if exists "participants readable by creator or self" on public.split_participants;
+create policy "participants readable by creator or self"
+  on public.split_participants for select to authenticated
+  using (
+    user_id = auth.uid()
+    or exists (
+      select 1 from public.splits s
+      where s.id = split_participants.split_id and s.creator_id = auth.uid()
+    )
+  );
+
+drop policy if exists "participants insert by split creator" on public.split_participants;
+create policy "participants insert by split creator"
+  on public.split_participants for insert to authenticated
+  with check (
+    exists (
+      select 1 from public.splits s
+      where s.id = split_participants.split_id and s.creator_id = auth.uid()
+    )
+  );
+
+drop policy if exists "participants update by creator or self" on public.split_participants;
+create policy "participants update by creator or self"
+  on public.split_participants for update to authenticated
+  using (
+    user_id = auth.uid()
+    or exists (
+      select 1 from public.splits s
+      where s.id = split_participants.split_id and s.creator_id = auth.uid()
+    )
+  )
+  with check (
+    user_id = auth.uid()
+    or exists (
+      select 1 from public.splits s
+      where s.id = split_participants.split_id and s.creator_id = auth.uid()
+    )
+  );
+
+drop policy if exists "participants delete by split creator" on public.split_participants;
+create policy "participants delete by split creator"
+  on public.split_participants for delete to authenticated
+  using (
+    exists (
+      select 1 from public.splits s
+      where s.id = split_participants.split_id and s.creator_id = auth.uid()
+    )
+  );

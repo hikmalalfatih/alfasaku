@@ -966,18 +966,18 @@
       cat: prefill.cat || (outCats.some(function (c) { return c.id === 'makan'; }) ? 'makan' : (outCats[0] && outCats[0].id)),
       wallet: prefill.wallet || (state.wallets[0] && state.wallets[0].id) || 'tunai',
       friends: state.splitFriends.map(function (f) {
-        return { id: f.id, name: f.name, photo: f.photo || null, included: false };
+        return { id: f.id, userId: f.userId || null, name: f.name, photo: f.photo || null, included: false };
       })
     };
     var pendingPhoto = null;
     function includedFriends() { return draft.friends.filter(function (f) { return f.included; }); }
     function people() {
       var names = [{ name: 'Kamu', self: true, paid: true, photo: null }].concat(includedFriends().map(function (f) {
-        return { id: f.id, name: f.name, self: false, paid: false, photo: f.photo || null };
+        return { id: f.id, userId: f.userId || null, name: f.name, self: false, paid: false, photo: f.photo || null };
       }));
       var shares = splitShares(draft.total, names.length);
       return names.map(function (p, i) {
-        return { id: p.id || null, name: p.name, self: !!p.self, paid: !!p.paid, photo: p.photo || null, share: shares[i] || 0 };
+        return { id: p.id || null, userId: p.userId || null, name: p.name, self: !!p.self, paid: !!p.paid, photo: p.photo || null, share: shares[i] || 0 };
       });
     }
     function currentSplit() {
@@ -1076,7 +1076,7 @@
     }
     function rememberFriend(friend) {
       var i = state.splitFriends.findIndex(function (f) { return f.id === friend.id; });
-      var saved = { id: friend.id, name: friend.name, photo: friend.photo || null };
+      var saved = { id: friend.id, userId: friend.userId || null, name: friend.name, photo: friend.photo || null };
       if (i >= 0) state.splitFriends[i] = saved;
       else state.splitFriends.push(saved);
       return saveSplitFriends();
@@ -1210,6 +1210,16 @@
       if (!validate()) return;
       saveDraft().then(function (split) {
         renderAll();
+        var serverPeople = (split.people || []).filter(function (p) { return !p.self && p.userId; });
+        if (serverPeople.length && window.AlfaAuth && window.AlfaAuth.sendSplitRequest) {
+          return window.AlfaAuth.sendSplitRequest(split).then(function (res) {
+            toast('Request patungan terkirim ke ' + res.count + ' teman akun.');
+            return null;
+          }).catch(function (e) {
+            toast('Request server gagal: ' + (e && e.message || e) + '. Teks patungan dibuka.');
+            return shareSplitText(split);
+          });
+        }
         return shareSplitText(split);
       }).then(function () { closeSheet(); });
     });
