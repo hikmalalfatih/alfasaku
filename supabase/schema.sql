@@ -153,3 +153,18 @@ drop policy if exists "participants delete by split creator" on public.split_par
 create policy "participants delete by split creator"
   on public.split_participants for delete to authenticated
   using (public.is_split_creator(split_id));
+
+
+create or replace function public.username_available(candidate text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select not exists (
+    select 1 from public.profiles where lower(username) = lower(candidate)
+  );
+$$;
+revoke all on function public.username_available(text) from public;
+grant execute on function public.username_available(text) to anon, authenticated;

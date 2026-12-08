@@ -426,7 +426,24 @@
         if (confirmEl && confirmEl.value && !passwordsMatch()) setError('Kata sandi tidak sama. Cek lagi.');
         else if (confirmEl) setError('');
       }
-      if (usernameEl) usernameEl.addEventListener('input', sync);
+      if (usernameEl) {
+        var usernameTimer = null;
+        usernameEl.addEventListener('input', function () {
+          sync();
+          window.clearTimeout(usernameTimer);
+          var candidate = usernameEl.value.trim().toLowerCase();
+          if (!/^[a-z0-9_]{3,24}$/.test(candidate)) return;
+          usernameTimer = window.setTimeout(function () {
+            getClient().then(function (client) {
+              return client.rpc('username_available', { candidate: candidate });
+            }).then(function (res) {
+              if (usernameEl.value.trim().toLowerCase() !== candidate) return;
+              if (!res.error && res.data === false) setError('Username sudah dipakai. Coba yang lain.');
+              else if (!res.error && res.data === true) setError('');
+            }).catch(function () {});
+          }, 450);
+        });
+      }
       emailEl.addEventListener('input', sync);
       passEl.addEventListener('input', sync);
       if (confirmEl) confirmEl.addEventListener('input', sync);
@@ -437,9 +454,12 @@
         if (submit.disabled) return;
         var signup = !!confirmEl;
         getClient().then(function (client) {
-          return signup
-            ? client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value, options: { data: { username: usernameEl.value.trim().toLowerCase(), display_name: usernameEl.value.trim().toLowerCase() } } })
-            : client.auth.signInWithPassword({ email: emailEl.value.trim(), password: passEl.value });
+          if (!signup) return client.auth.signInWithPassword({ email: emailEl.value.trim(), password: passEl.value });
+          return client.rpc('username_available', { candidate: usernameEl.value.trim().toLowerCase() }).then(function (check) {
+            if (check.error) throw check.error;
+            if (check.data === false) throw new Error('Username sudah dipakai. Coba yang lain.');
+            return client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value, options: { data: { username: usernameEl.value.trim().toLowerCase(), display_name: usernameEl.value.trim().toLowerCase() } } })
+            });
         }).then(function (res) {
           if (res.error) throw res.error;
           if (signup && !(res.data && res.data.session)) {
