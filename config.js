@@ -18,6 +18,6 @@ window.ALFA_CONFIG = {
   // Backend akun/teman/request patungan (Supabase project khusus AlfaSaku).
   // Isi Project URL + anon/publishable key setelah mengikuti BACKEND-SETUP.md.
   // Jangan isi service_role key di sini.
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: ''
+  SUPABASE_URL: 'https://txkglllmremwaiuafjco.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_HQ7WkF_jg7Yn96iq3pWniw_8v5qrHND'
 };

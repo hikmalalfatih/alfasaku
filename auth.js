@@ -3,7 +3,7 @@
    spinner -> kartu swap instan, tanpa stagger/slide/fade/scale,
    hanya focus ring email yang fade ~130ms, error muncul instan,
    ganti mode instan, password berupa sheet akun terpisah.
-   Backend Supabase: kode email, kata sandi, profil, teman, request patungan. */
+   Backend Supabase: link email, kata sandi, profil, teman, request patungan. */
 (function () {
   'use strict';
 
@@ -47,7 +47,7 @@
       '<form id="auth-form" novalidate>' +
       '<label class="auth-label" for="auth-email">Email</label>' +
       '<input id="auth-email" class="auth-input" type="email" placeholder="nama@gmail.com" autocomplete="email" required>' +
-      '<button type="submit" class="auth-primary">Kirim kode</button>' +
+      '<button type="submit" class="auth-primary">Kirim link masuk</button>' +
       (signup ? '' : '<button type="button" class="auth-secondary" id="auth-password-mode">Masuk dengan kata sandi</button>') +
       '</form>' +
       '<p class="auth-switch">' + (signup
@@ -149,40 +149,22 @@
     });
   }
   function codeCardHtml() {
-    return '<section class="auth-card" aria-label="Kode masuk">' +
+    return '<section class="auth-card" aria-label="Link masuk terkirim">' +
       '<button type="button" class="auth-back" id="auth-close" aria-label="Kembali ke AlfaSaku">‹</button>' +
-      '<h1>Masukkan kode</h1>' +
-      '<p class="auth-sub">Kode dikirim ke ' + esc(pendingEmail) + '.</p>' +
-      '<form id="auth-code-form" novalidate>' +
-      '<label class="auth-label" for="auth-code">Kode 6 digit</label>' +
-      '<input id="auth-code" class="auth-input" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="6">' +
-      '<button type="submit" class="auth-primary">Verifikasi</button>' +
-      '<button type="button" class="auth-secondary" id="auth-resend-code">Kirim ulang kode</button>' +
-      '</form>' +
+      '<h1>Cek email kamu</h1>' +
+      '<p class="auth-sub">Link masuk dikirim ke ' + esc(pendingEmail) + '. Buka link itu buat masuk ke AlfaSaku.</p>' +
+      '<button type="button" class="auth-secondary" id="auth-resend-code">Kirim ulang link</button>' +
       '<p class="auth-error" id="auth-error" hidden></p>' +
       '</section>';
   }
   function bindCodeCard() {
     var close = overlay.querySelector('#auth-close');
     if (close) close.addEventListener('click', closePortal);
-    var form = overlay.querySelector('#auth-code-form');
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var code = overlay.querySelector('#auth-code').value.trim();
-      if (!/^\d{6}$/.test(code)) { setError('Isi kode 6 digit dari email.'); return; }
-      getClient().then(function (client) {
-        return client.auth.verifyOtp({ email: pendingEmail, token: code, type: 'email' });
-      }).then(function (res) {
-        if (res.error) throw res.error;
-        return afterLogin();
-      }).catch(function (err) { setError(err && err.message || 'Kode tidak valid.'); });
-    });
     overlay.querySelector('#auth-resend-code').addEventListener('click', function () {
       sendEmailCode(pendingEmail, mode === 'signup').then(function () {
-        setError('Kode baru dikirim.');
-      }).catch(function (err) { setError(err && err.message || 'Gagal kirim ulang kode.'); });
+        setError('Link baru dikirim.');
+      }).catch(function (err) { setError(err && err.message || 'Gagal kirim ulang link.'); });
     });
-    overlay.querySelector('#auth-code').focus();
   }
   function renderCodeCard() {
     overlay.classList.remove('auth-password-open');
@@ -416,7 +398,7 @@
       var email = overlay.querySelector('#auth-email').value.trim();
       if (!validEmail(email)) { setError('Isi alamat email yang valid.'); return; }
       sendEmailCode(email, mode === 'signup').then(renderCodeCard)
-        .catch(function (err) { setError(err && err.message || 'Gagal kirim kode.'); });
+        .catch(function (err) { setError(err && err.message || 'Gagal kirim link.'); });
     });
     var segIn = overlay.querySelector('#auth-seg-signin');
     if (segIn) segIn.addEventListener('click', function () { mode = 'password'; renderCard(); });
