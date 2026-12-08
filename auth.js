@@ -15,8 +15,10 @@
 
   var overlay = null;
   var mode = 'signin'; // signin | signup | password | password-signup
+  var authRequired = false;
 
   function closePortal() {
+    authRequired = false;
     if (overlay) overlay.remove();
     overlay = null;
     document.body.classList.remove('auth-open');
@@ -39,7 +41,7 @@
   function cardHtml() {
     var signup = mode === 'signup';
     return '<section class="auth-card" aria-label="' + (signup ? 'Buat akun' : 'Masuk') + '">' +
-      '<button type="button" class="auth-back" id="auth-close" aria-label="Kembali ke AlfaSaku">‹</button>' +
+      (authRequired ? '' : '<button type="button" class="auth-back" id="auth-close" aria-label="Kembali ke AlfaSaku">‹</button>') +
       '<h1>' + (signup ? 'Buat akun' : 'Masuk ke AlfaSaku') + '</h1>' +
       '<p class="auth-sub">' + (signup
         ? 'Buat akun buat request patungan<br>ke teman beneran.'
@@ -61,7 +63,7 @@
   function passwordSheetHtml() {
     var signup = mode === 'password-signup';
     return '<section class="auth-account-sheet" aria-label="Akun">' +
-      '<button type="button" class="auth-back auth-sheet-close" id="auth-close" aria-label="Tutup">‹</button>' +
+      (authRequired ? '' : '<button type="button" class="auth-back auth-sheet-close" id="auth-close" aria-label="Tutup">‹</button>') +
       '<h1>Akun</h1>' +
       '<div class="auth-seg" role="tablist">' +
       '<button type="button" id="auth-seg-signin" class="' + (!signup ? 'on' : '') + '">Masuk</button>' +
@@ -506,8 +508,9 @@
     }, 450);
   }
 
-  function openPortal() {
+  function openPortal(required) {
     closePortal();
+    authRequired = !!required;
     mode = 'signin';
     overlay = document.createElement('div');
     overlay.className = 'auth-overlay';
@@ -528,11 +531,15 @@
         });
         if (/type=recovery/.test(window.location.hash) || /type=recovery/.test(window.location.search)) {
           window.setTimeout(openResetPortal, 700);
+        } else {
+          client.auth.getSession().then(function (res) {
+            if (!(res.data && res.data.session)) openPortal(true);
+          }).catch(function () { openPortal(true); });
         }
       }).catch(function () {});
     }
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && overlay) closePortal();
+      if (e.key === 'Escape' && overlay && !authRequired) closePortal();
     });
   });
 
