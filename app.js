@@ -267,6 +267,12 @@
     var outPrev = sumBy(prevList, 'out');
 
     $('#dash-month').textContent = monthName(m);
+    var wf = $('#worthful-card');
+    if (wf) {
+      var w0 = state.wallets[0] || { id: 'tunai', name: 'Tunai' };
+      var bal = state.txs.reduce(function (a, t) { return t.wallet === w0.id ? a + (t.type === 'in' ? Number(t.amount) || 0 : -(Number(t.amount) || 0)) : a; }, 0);
+      wf.innerHTML = '<div class="worthful-head"><span>Debit</span><span>' + monthName(m) + '</span></div><div class="worthful-card"><div class="worthful-card-top"><span>AlfaSaku</span><strong>' + esc(w0.name) + '</strong></div><div class="worthful-chip"></div><div class="worthful-balance"><span>Balance</span><strong>' + fmtRp(bal) + '</strong></div><div class="worthful-card-bottom"><span>•••• ' + esc(String(w0.id).slice(-4).toUpperCase()) + '</span><span class="worthful-circles"><i></i><i></i></span></div></div>';
+    }
     animateNumber($('#dash-out'), out, fmtRp);
     animateNumber($('#dash-in'), inn, function (v) { return '+' + fmtRp(v); });
     var diff = out - outPrev;
