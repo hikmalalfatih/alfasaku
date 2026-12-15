@@ -27,11 +27,14 @@
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
 <title>AlfaSaku — Catat uangmu. Gratis selamanya.</title>
 <link rel="stylesheet" href="../styles.css?v=49">
+<style>/* Gate login: shell app terkunci sampai sesi terverifikasi (auth.js melepas .auth-locked). */
+body.auth-locked{background:#fff}
+body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events:none!important}</style>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"AlfaSaku","applicationCategory":"FinanceApplication","operatingSystem":"Web","url":"https://alfasaku.my.id/","offers":{"@type":"Offer","price":"0","priceCurrency":"IDR"},"author":{"@type":"Person","name":"Hikmal Alfatih","url":"https://hikmalalfatih.github.io/","sameAs":["https://github.com/hikmalalfatih","https://linkedin.com/in/hikmalalfatih"]},"inLanguage":"id","description":"Pencatat keuangan gratis selamanya. Datamu tersimpan di perangkatmu sendiri."}
 </script>
 </head>
-<body>
+<body class="auth-locked">
 <header class="app-header">
   <div class="app-header-in">
     <a class="logo" href="../"><img src="../icons/icon-192.png" alt=""> <span data-app-name>AlfaSaku</span></a>
@@ -295,7 +298,7 @@
 <script src="../gmail.js?v=62"></script>
 <script src="../backup.js?v=62"></script>
 <script src="../prices.js?v=62"></script>
-<script src="../auth.js?v=62"></script>
+<script src="../auth.js?v=63"></script>
 <script src="../app.js?v=62"></script>
 </body>
 </html>

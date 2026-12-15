@@ -18,11 +18,16 @@
   var authRequired = false;
   var pendingAvatar = '';
 
+  function lockApp() { document.body.classList.add('auth-locked'); }
+  function unlockApp() { document.body.classList.remove('auth-locked'); }
+
   function closePortal() {
     authRequired = false;
     if (overlay) overlay.remove();
     overlay = null;
     document.body.classList.remove('auth-open');
+    // Shell hanya dibuka bila sesi memang terverifikasi; selain itu tetap terkunci.
+    if (currentUser) unlockApp(); else lockApp();
   }
 
   function decorationsHtml() {
@@ -174,9 +179,10 @@
   }
   function afterLogin() {
     return refreshSession().then(function () {
+      if (!currentUser) { openPortal(true, true); return null; }
       closePortal();
       return renderAccountPanel();
-    });
+    }).catch(function () { openPortal(true, true); return null; });
   }
   function codeCardHtml() {
     return '<section class="auth-card" aria-label="Link masuk terkirim">' +
@@ -375,10 +381,14 @@
     });
     var logout = document.getElementById('account-logout');
     if (logout) logout.addEventListener('click', function () {
+      lockApp();
       client.auth.signOut().then(function () {
         currentUser = null; currentProfile = null;
-        openPortal(true);
+        openPortal(true, true);
         return renderAccountPanel();
+      }).catch(function () {
+        currentUser = null; currentProfile = null;
+        openPortal(true, true);
       });
     });
   }
@@ -580,35 +590,48 @@
     }, 450);
   }
 
-  function openPortal(required) {
+  function openPortal(required, directLogin) {
     closePortal();
+    lockApp();
     authRequired = !!required;
-    mode = 'welcome';
+    // directLogin: langsung form masuk (klik "Mulai gratis" / habis Keluar),
+    // tanpa onboarding sambutan dan tanpa jeda spinner.
+    mode = directLogin ? 'password' : 'welcome';
     overlay = document.createElement('div');
     overlay.className = 'auth-overlay';
     overlay.innerHTML = portalHtml();
     document.body.appendChild(overlay);
     document.body.classList.add('auth-open');
-    window.setTimeout(renderWelcome, 450);
+    if (directLogin) renderCard();
+    else window.setTimeout(renderWelcome, 450);
   }
 
   document.addEventListener('DOMContentLoaded', function () {
     var btn = document.getElementById('btn-open-login');
     if (btn) btn.addEventListener('click', openPortal);
     renderAccountPanel();
-    if (backendConfigured()) {
+    // Gate wajib, fail-closed: shell terkunci (class auth-locked di HTML)
+    // sampai sesi terverifikasi. Error backend/CDN tidak membuka app.
+    var directLogin = /[?&]masuk=1(?:&|$)/.test(window.location.search);
+    if (/type=recovery/.test(window.location.hash) || /type=recovery/.test(window.location.search)) {
+      openResetPortal();
+    } else if (!backendConfigured() && !window.__ALFA_SUPABASE_CLIENT__) {
+      openPortal(true, directLogin);
+    } else {
       getClient().then(function (client) {
         client.auth.onAuthStateChange(function (event) {
           if (event === 'PASSWORD_RECOVERY') openResetPortal();
+          else if (event === 'SIGNED_OUT') { currentUser = null; currentProfile = null; openPortal(true, true); }
         });
-        if (/type=recovery/.test(window.location.hash) || /type=recovery/.test(window.location.search)) {
-          window.setTimeout(openResetPortal, 700);
-        } else {
-          client.auth.getSession().then(function (res) {
-            if (!(res.data && res.data.session)) openPortal(true);
-          }).catch(function () { openPortal(true); });
-        }
-      }).catch(function () {});
+        return client.auth.getSession().then(function (res) {
+          if (res.data && res.data.session) {
+            currentUser = res.data.session.user;
+            unlockApp();
+          } else {
+            openPortal(true, directLogin);
+          }
+        });
+      }).catch(function () { openPortal(true, directLogin); });
     }
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && overlay && !authRequired) closePortal();
