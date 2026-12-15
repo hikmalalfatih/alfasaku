@@ -317,7 +317,7 @@
             }).join('') : '') +
             '<h3>Teman akun</h3>' +
             (friends.length ? friends.map(function (p) {
-              return '<div class="row" style="margin:8px 0;justify-content:flex-start"><img class="auth-avatar-preview" style="width:40px;height:40px" alt="" src="' + esc(p.avatar_url || '') + '"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span></div>';
+              return '<div class="row" style="margin:8px 0"><span style="display:flex;align-items:center;gap:10px;min-width:0"><img class="auth-avatar-preview" style="width:40px;height:40px" alt="" src="' + esc(p.avatar_url || '') + '"><span>' + esc(profileName(p)) + ' (@' + esc(p.username || '-') + ')</span></span><button class="btn btn-sm" data-chat-friend="' + esc(p.id) + '" type="button">Chat</button></div>';
             }).join('') + '<button class="btn btn-ghost btn-block" id="account-sync-friends" type="button">Sinkronkan ke daftar patungan</button>'
               : '<p class="small muted">Belum ada teman akun.</p>') +
             '<h3>Request patungan masuk</h3>' +
@@ -383,6 +383,12 @@
             if (res.error) throw res.error;
             return syncServerSplits(true).then(function () { return renderAccountPanel(); });
           }).catch(function (err) { status(err && err.message || 'Gagal terima teman.'); });
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-chat-friend]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var p = friends.filter(function (f) { return f.id === btn.dataset.chatFriend; })[0];
+        if (p && window.AlfaChat) window.AlfaChat.openWith(p.id, profileName(p), p.avatar_url);
       });
     });
     var sync = document.getElementById('account-sync-friends');
@@ -789,5 +795,5 @@
     });
   });
 
-  window.AlfaAuth = { open: openPortal, close: closePortal, sendSplitRequest: sendSplitRequest, renderAccountPanel: renderAccountPanel, syncServerSplits: syncServerSplits, setParticipantPaid: setParticipantPaid };
+  window.AlfaAuth = { open: openPortal, close: closePortal, sendSplitRequest: sendSplitRequest, renderAccountPanel: renderAccountPanel, syncServerSplits: syncServerSplits, setParticipantPaid: setParticipantPaid, getClient: getClient };
 })();

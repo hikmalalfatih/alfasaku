@@ -26,7 +26,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
 <title>AlfaSaku — Catat uangmu. Gratis selamanya.</title>
-<link rel="stylesheet" href="../styles.css?v=50">
+<link rel="stylesheet" href="../styles.css?v=51">
 <style>/* Gate login: shell app terkunci sampai sesi terverifikasi (auth.js melepas .auth-locked). */
 body.auth-locked{background:#fff}
 body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events:none!important}</style>
@@ -180,6 +180,14 @@ body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events
     </form>
   </section>
 
+  <!-- ============ CHAT ============ -->
+  <section class="view" id="view-chat">
+    <h1>Chat</h1>
+    <p class="muted small">Chat dengan teman yang sudah diterima, termasuk soal patungan.</p>
+    <div id="chat-list" style="margin-top:16px"><div class="card"><div class="muted small">Memuat percakapan…</div></div></div>
+    <div id="chat-thread" hidden></div>
+  </section>
+
   <!-- ============ PENGATURAN ============ -->
   <section class="view" id="view-settings">
     <h1>Pengaturan</h1>
@@ -286,6 +294,7 @@ body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events
   <button data-view="dashboard"><span class="ico">🏠</span>Beranda</button>
   <button data-view="tx"><span class="ico">🧾</span>Transaksi</button>
   <button data-view="budget"><span class="ico">🎯</span>Anggaran</button>
+  <button data-view="chat"><span class="ico">💬</span>Chat<span class="chat-nav-badge" id="chat-badge" hidden></span></button>
   <button data-view="settings"><span class="ico">⚙️</span>Pengaturan</button>
 </nav>
 
@@ -298,7 +307,8 @@ body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events
 <script src="../gmail.js?v=62"></script>
 <script src="../backup.js?v=62"></script>
 <script src="../prices.js?v=62"></script>
-<script src="../auth.js?v=65"></script>
-<script src="../app.js?v=63"></script>
+<script src="../auth.js?v=66"></script>
+<script src="../chat.js?v=1"></script>
+<script src="../app.js?v=64"></script>
 </body>
 </html>

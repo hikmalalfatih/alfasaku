@@ -157,6 +157,7 @@
     if (name === 'tx') { renderTxList(); setTimeout(function () { state._flashTx = null; }, 900); }
     if (name === 'budget') renderBudget();
     if (name === 'settings') renderSettings();
+    if (name === 'chat' && window.AlfaChat) window.AlfaChat.render();
   }
 
   function bindNav() {
@@ -1297,6 +1298,7 @@
         '<span><span class="split-person-name">' + esc(p.self ? 'Kamu' : p.name) + '</span>' +
         '<span class="split-person-sub" style="display:block">' + (p.self ? 'Bagianku' : (p.paid ? 'Lunas' : 'Belum bayar')) + '</span></span></div>' +
         '<div style="display:flex;gap:8px;align-items:center"><strong>' + esc(fmtRp(p.share)) + '</strong>' +
+        ((!p.self && p.userId) ? '<button type="button" class="btn btn-ghost btn-sm" data-split-chat="' + i + '">Chat</button>' : '') +
         ((p.self && !split.incoming) ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-split-paid="' + i + '">' + (p.paid ? 'Belum' : 'Lunas') + '</button>') +
         '</div></div>';
     }).join('');
@@ -1314,6 +1316,15 @@
       '</div></div>'
     );
     $('#split-detail-close').addEventListener('click', closeSheet);
+    $all('[data-split-chat]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var p = split.people[parseInt(b.dataset.splitChat, 10)];
+        if (!p || !p.userId || !window.AlfaChat) return;
+        closeSheet();
+        window.AlfaChat.openWith(p.userId, p.name, p.photo,
+          'Halo ' + p.name + ', soal patungan "' + (split.title || 'tagihan') + '" bagianmu ' + fmtRp(p.share) + (p.paid ? ' sudah lunas ya.' : ', belum dibayar ya.'));
+      });
+    });
     $all('[data-split-paid]').forEach(function (b) {
       b.addEventListener('click', function () {
         var p = split.people[parseInt(b.dataset.splitPaid, 10)];

@@ -1,6 +1,6 @@
 # Backend AlfaSaku — setup Supabase
 
-Backend ini hanya untuk akun, profil, daftar teman, dan request patungan.
+Backend ini hanya untuk akun, profil, daftar teman, request patungan, dan chat antar pengguna.
 Data transaksi tetap lokal di perangkat pengguna.
 
 ## 1. Buat project khusus
@@ -12,7 +12,10 @@ Mission Control.
 
 Buka SQL Editor, paste isi `supabase/schema.sql`, lalu Run.
 Schema membuat tabel `profiles`, `friendships`, `splits`,
-`split_participants`, mengaktifkan RLS, dan memberi grant Data API eksplisit.
+`split_participants`, `messages`, mengaktifkan RLS, dan memberi grant Data API eksplisit.
+
+Untuk project yang sudah jalan dan hanya perlu chat, jalankan isi
+`supabase/chat.sql` saja di SQL Editor (idempoten, aman diulang).
 
 ## 3. Auth email kode
 
