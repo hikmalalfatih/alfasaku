@@ -88,10 +88,11 @@
         ? '<label class="auth-label" for="auth-pass-confirm">Ulangi kata sandi</label>' +
           '<input id="auth-pass-confirm" class="auth-input" type="password" placeholder="Ulangi kata sandi" autocomplete="new-password">'
         : '<p class="auth-forgot"><a href="#" id="auth-forgot">Lupa kata sandi?</a></p>') +
-      '<button type="submit" class="auth-primary" id="auth-password-submit" disabled>' + (signup ? 'Buat akun' : 'Masuk') + '</button>' +
+      (signup ? '<label class="auth-consent" for="auth-consent"><input id="auth-consent" type="checkbox"><span>Saya menyetujui <a href="../terms.html" target="_blank" rel="noopener">Ketentuan Layanan</a> dan <a href="../privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a>.</span></label>' : '') +
+      '<button type="submit" class="auth-primary" id="auth-password-submit">' + (signup ? 'Buat akun' : 'Masuk') + '</button>' +
       '</form>' +
       '<p class="auth-error" id="auth-error" hidden></p>' +
-      '<p class="auth-terms">Dengan masuk, kamu menyetujui <a href="../terms.html" target="_blank" rel="noopener">Ketentuan Layanan</a> dan <a href="../privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a></p>' +
+      (signup ? '' : '<p class="auth-terms">Dengan masuk, kamu menyetujui <a href="../terms.html" target="_blank" rel="noopener">Ketentuan Layanan</a> dan <a href="../privacy.html" target="_blank" rel="noopener">Kebijakan Privasi</a></p>') +
       '</section>';
   }
 
@@ -104,6 +105,20 @@
 
   function validEmail(v) {
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+  }
+  function cleanUsername(v) {
+    return String(v || '').trim().toLowerCase().replace(/^@+/, '').replace(/\s+/g, '');
+  }
+  function authErrorMessage(err, signup) {
+    var msg = (err && err.message) || '';
+    if (/invalid login credentials/i.test(msg)) return 'Email atau kata sandi salah. Kalau akun sudah pernah dibuat, pakai Lupa kata sandi.';
+    if (/user already registered|already been registered|email.*already/i.test(msg)) return 'Email ini sudah terdaftar. Pindah ke Masuk, atau pakai Lupa kata sandi.';
+    if (/password.*(weak|short|at least)|weak password/i.test(msg)) return 'Kata sandi terlalu lemah. Minimal 6 karakter, harus ada huruf dan angka/karakter spesial.';
+    if (/invalid.*email|email.*invalid/i.test(msg)) return 'Alamat email tidak valid. Cek lagi emailnya.';
+    if (/rate limit|too many/i.test(msg)) return 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.';
+    if (/username|profiles_username|duplicate key|unique/i.test(msg)) return 'Username sudah dipakai. Coba yang lain.';
+    if (/failed to fetch|network|load failed/i.test(msg)) return 'Koneksi ke server gagal. Cek internet, lalu coba lagi.';
+    return msg || (signup ? 'Gagal buat akun. Coba lagi.' : 'Login gagal. Coba lagi.');
   }
 
 
@@ -179,10 +194,18 @@
   }
   function afterLogin() {
     return refreshSession().then(function () {
-      if (!currentUser) { openPortal(true, true); return null; }
+      if (!currentUser) {
+        openPortal(true, true);
+        setError('Sesi belum terbaca. Coba Masuk lagi dengan email dan kata sandi yang baru dibuat.');
+        return null;
+      }
       closePortal();
       return renderAccountPanel();
-    }).catch(function () { openPortal(true, true); return null; });
+    }).catch(function (err) {
+      openPortal(true, true);
+      setError('Akun sudah ada, tapi profil gagal dimuat: ' + authErrorMessage(err, false) + ' Coba Masuk lagi.');
+      return null;
+    });
   }
   function codeCardHtml() {
     return '<section class="auth-card" aria-label="Link masuk terkirim">' +
@@ -459,9 +482,9 @@
       var submit = overlay.querySelector('#auth-password-submit');
       function passwordsMatch() { return !confirmEl || passEl.value === confirmEl.value; }
       function sync() {
-        submit.disabled = !((!usernameEl || /^[a-z0-9_]{3,24}$/.test(usernameEl.value.trim().toLowerCase())) && validEmail(emailEl.value) && (!confirmEl ? passEl.value.length >= 6 : /^(?=.*[A-Za-z])(?=.*[0-9\W_]).{6,}$/.test(passEl.value)) && passwordsMatch());
+        // Tombol selalu bisa ditekan: validasi di submit menampilkan
+        // pesan yang jelas, bukan tombol mati tanpa keterangan.
         if (confirmEl && confirmEl.value && !passwordsMatch()) setError('Kata sandi tidak sama. Cek lagi.');
-        else if (confirmEl) setError('');
       }
       var avatarEl = overlay.querySelector('#auth-avatar');
       if (avatarEl) avatarEl.addEventListener('change', function () {
@@ -476,13 +499,13 @@
         usernameEl.addEventListener('input', function () {
           sync();
           window.clearTimeout(usernameTimer);
-          var candidate = usernameEl.value.trim().toLowerCase();
+          var candidate = cleanUsername(usernameEl.value);
           if (!/^[a-z0-9_]{3,24}$/.test(candidate)) return;
           usernameTimer = window.setTimeout(function () {
             getClient().then(function (client) {
               return client.rpc('username_available', { candidate: candidate });
             }).then(function (res) {
-              if (usernameEl.value.trim().toLowerCase() !== candidate) return;
+              if (cleanUsername(usernameEl.value) !== candidate) return;
               if (!res.error && res.data === false) setError('Username sudah dipakai. Coba yang lain.');
               else if (!res.error && res.data === true) setError('');
             }).catch(function () {});
@@ -493,26 +516,45 @@
       passEl.addEventListener('input', sync);
       if (confirmEl) confirmEl.addEventListener('input', sync);
       sync();
+      var consentEl = overlay.querySelector('#auth-consent');
+      if (consentEl) {
+        Array.prototype.forEach.call(overlay.querySelectorAll('.auth-consent a'), function (a) {
+          a.addEventListener('click', function (e) { e.stopPropagation(); });
+        });
+      }
       passForm.addEventListener('submit', function (e) {
         e.preventDefault();
-        if (confirmEl && !passwordsMatch()) { setError('Kata sandi tidak sama. Cek lagi.'); return; }
-        if (submit.disabled) return;
         var signup = !!confirmEl;
+        var username = usernameEl ? cleanUsername(usernameEl.value) : '';
+        var email = emailEl.value.trim();
+        if (signup && !/^[a-z0-9_]{3,24}$/.test(username)) { setError('Username harus 3-24 karakter: huruf kecil, angka, atau underscore.'); if (usernameEl) usernameEl.focus(); return; }
+        if (!validEmail(email)) { setError('Isi alamat email yang valid.'); emailEl.focus(); return; }
+        if (signup && !/^(?=.*[A-Za-z])(?=.*[0-9\W_]).{6,}$/.test(passEl.value)) { setError('Kata sandi minimal 6 karakter, harus ada huruf dan angka/karakter spesial.'); passEl.focus(); return; }
+        if (!signup && passEl.value.length < 6) { setError('Isi kata sandi kamu.'); passEl.focus(); return; }
+        if (confirmEl && !passwordsMatch()) { setError('Kata sandi tidak sama. Cek lagi.'); confirmEl.focus(); return; }
+        if (signup && consentEl && !consentEl.checked) { setError('Centang dulu persetujuan Ketentuan Layanan dan Kebijakan Privasi.'); consentEl.focus(); return; }
+        if (submit.disabled) return;
+        submit.disabled = true;
+        var submitLabel = submit.textContent;
+        submit.textContent = signup ? 'Membuat akun…' : 'Masuk…';
+        function restoreSubmit() { submit.disabled = false; submit.textContent = submitLabel; }
         getClient().then(function (client) {
-          if (!signup) return client.auth.signInWithPassword({ email: emailEl.value.trim(), password: passEl.value });
-          return client.rpc('username_available', { candidate: usernameEl.value.trim().toLowerCase() }).then(function (check) {
-            if (check.error) throw check.error;
-            if (check.data === false) throw new Error('Username sudah dipakai. Coba yang lain.');
-            return client.auth.signUp({ email: emailEl.value.trim(), password: passEl.value, options: { data: { username: usernameEl.value.trim().toLowerCase(), display_name: usernameEl.value.trim().toLowerCase(), avatar_url: pendingAvatar || null } } })
-            });
+          if (!signup) return client.auth.signInWithPassword({ email: email, password: passEl.value });
+          return client.rpc('username_available', { candidate: username }).then(function (check) {
+            if (!check.error && check.data === false) throw new Error('Username sudah dipakai. Coba yang lain.');
+            return client.auth.signUp({ email: email, password: passEl.value, options: { emailRedirectTo: window.location.origin + '/app/', data: { username: username, display_name: username, avatar_url: pendingAvatar || null } } });
+          });
         }).then(function (res) {
           if (res.error) throw res.error;
           if (signup && !(res.data && res.data.session)) {
-            setError('Akun mungkin sudah ada. Pindah ke Masuk, atau pakai Lupa kata sandi.');
+            restoreSubmit();
+            var identities = res.data && res.data.user && res.data.user.identities;
+            if (identities && identities.length === 0) setError('Email ini sudah terdaftar. Pindah ke Masuk, atau pakai Lupa kata sandi.');
+            else setError('Akun dibuat. Cek email kamu dan buka tautan konfirmasinya, lalu Masuk.');
             return null;
           }
           return afterLogin();
-        }).catch(function (err) { setError(err && /invalid login credentials/i.test(err.message || '') ? 'Email atau kata sandi salah. Kalau akun sudah pernah dibuat, pakai Lupa kata sandi.' : (err && err.message || 'Login gagal.')); });
+        }).catch(function (err) { restoreSubmit(); setError(authErrorMessage(err, signup)); });
       });
     }
     var firstField = overlay.querySelector('#auth-username') || overlay.querySelector('#auth-email');
