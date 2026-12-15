@@ -153,7 +153,7 @@
     if (name === 'add' && state.voiceAuto && (window.SpeechRecognition || window.webkitSpeechRecognition)) {
       setTimeout(function () { if (state.view === 'add') startVoiceRec(); }, 400);
     }
-    if (name === 'dashboard') renderDashboard();
+    if (name === 'dashboard') { renderDashboard(); if (window.AlfaAuth && window.AlfaAuth.syncServerSplits) window.AlfaAuth.syncServerSplits(false); }
     if (name === 'tx') { renderTxList(); setTimeout(function () { state._flashTx = null; }, 900); }
     if (name === 'budget') renderBudget();
     if (name === 'settings') renderSettings();
@@ -794,6 +794,11 @@
     return out;
   }
   function splitUnpaid(split) {
+    // Patungan masuk dari teman: yang belum lunas adalah bagianku sendiri.
+    if (split.incoming) {
+      var me = (split.people || []).filter(function (p) { return p.self; })[0];
+      return me && !me.paid ? (Number(me.share) || 0) : 0;
+    }
     return (split.people || []).reduce(function (a, p) {
       return a + (!p.self && !p.paid ? (Number(p.share) || 0) : 0);
     }, 0);
@@ -944,7 +949,7 @@
       var left = splitUnpaid(s);
       return '<button type="button" class="split-row" data-split-id="' + esc(s.id) + '">' +
         '<span><span class="t">' + esc(s.title || 'Patungan') + '</span>' +
-        '<span class="d" style="display:block">' + esc(s.date || '') + ' · ' + (s.people || []).length + ' orang · total ' + esc(fmtRp(s.total)) + '</span></span>' +
+        '<span class="d" style="display:block">' + esc(s.date || '') + (s.incoming ? ' · request masuk' : '') + ' · ' + (s.people || []).length + ' orang · total ' + esc(fmtRp(s.total)) + '</span></span>' +
         '<span class="amt">' + (left > 0 ? esc(fmtRp(left)) + ' belum' : 'Lunas') + '</span></button>';
     }).join('');
     box.innerHTML =
@@ -1014,6 +1019,16 @@
       $('#split-head-sub').textContent = (draft.title.trim() ? draft.title.trim() + ' · ' : '') + 'Seret teman ke tagihan';
       $('#split-requested').textContent = fmtRp(requested);
       $('#split-own').textContent = fmtRp(ppl[0] ? ppl[0].share : 0);
+      var note = $('#split-server-note');
+      if (note) {
+        var inc = includedFriends();
+        var akun = inc.filter(function (f) { return f.userId; });
+        var lokal = inc.filter(function (f) { return !f.userId; });
+        if (!inc.length) note.textContent = 'Teman bertanda \u2713 sudah terhubung akun: request-nya muncul di akun mereka. Teman tanpa tanda \u2713 hanya tersimpan di perangkat ini.';
+        else if (lokal.length && !akun.length) note.innerHTML = '<strong>Belum terhubung akun.</strong> Patungan ini hanya tersimpan di perangkat ini dan <strong>tidak muncul</strong> di akun ' + esc(lokal.map(function (f) { return f.name; }).join(', ')) + '. Tambah teman dulu lewat Pengaturan \u2192 Cari teman (username/email), tunggu diterima, lalu pilih teman bertanda \u2713.';
+        else if (lokal.length) note.innerHTML = 'Request terkirim ke akun ' + esc(akun.map(function (f) { return f.name; }).join(', ')) + '. ' + esc(lokal.map(function (f) { return f.name; }).join(', ')) + ' belum terhubung akun, jadi tidak ikut menerima request.';
+        else note.textContent = 'Request akan terkirim dan muncul di daftar patungan akun ' + akun.map(function (f) { return f.name; }).join(', ') + '.';
+      }
     }
     function renderFriends() {
       var box = $('#split-friends');
@@ -1024,7 +1039,7 @@
       box.innerHTML = draft.friends.map(function (f, i) {
         return '<div class="split-friend' + (f.included ? ' on' : '') + '" data-friend="' + i + '" tabindex="0" role="button" aria-pressed="' + (f.included ? 'true' : 'false') + '" title="Ketuk/seret untuk patungan. Tahan untuk hapus teman.">' +
           '<span class="split-avatar">' + splitAvatarInner(f) + '</span>' +
-          '<span class="split-friend-name">' + esc(f.name) + '</span></div>';
+          '<span class="split-friend-name">' + esc(f.name) + (f.userId ? ' ✓' : '') + '</span></div>';
       }).join('');
       $all('.split-friend', box).forEach(function (chip) {
         var idx = parseInt(chip.dataset.friend, 10);
@@ -1175,6 +1190,7 @@
         : '') +
       '<button type="button" class="split-request" id="split-share">Request <span id="split-requested">Rp 0</span></button>' +
       '<div class="split-meta">Bagianku <strong id="split-own">Rp 0</strong></div>' +
+      '<p class="split-meta" id="split-server-note" style="line-height:1.45"></p>' +
       '<div class="split-secondary"><button type="button" class="split-link-btn" id="split-save">Simpan saja</button>' +
       (draft.sourceTxId ? '' : '<button type="button" class="split-link-btn" id="split-record">Catat bagianku</button>') +
       '</div>' +
@@ -1211,22 +1227,29 @@
     });
     $('#split-save').addEventListener('click', function () {
       if (!validate()) return;
-      saveDraft().then(function () { renderAll(); closeSheet(); toast('Patungan disimpan.'); });
+      saveDraft().then(function () { renderAll(); closeSheet(); toast('Patungan disimpan di perangkat ini saja. Tekan Request supaya muncul di akun teman.'); });
     });
     $('#split-share').addEventListener('click', function () {
       if (!validate()) return;
       saveDraft().then(function (split) {
         renderAll();
         var serverPeople = (split.people || []).filter(function (p) { return !p.self && p.userId; });
+        var localPeople = (split.people || []).filter(function (p) { return !p.self && !p.userId; });
         if (serverPeople.length && window.AlfaAuth && window.AlfaAuth.sendSplitRequest) {
           return window.AlfaAuth.sendSplitRequest(split).then(function (res) {
-            toast('Request patungan terkirim ke ' + res.count + ' teman akun.');
-            return null;
+            split.serverId = res.splitId;
+            return upsertSplit(split).then(function () {
+              renderAll();
+              toast('Request patungan terkirim ke ' + res.count + ' teman akun.' +
+                (localPeople.length ? ' ' + localPeople.map(function (p) { return p.name; }).join(', ') + ' belum berakun, tidak ikut menerima.' : ''));
+              return null;
+            });
           }).catch(function (e) {
-            toast('Request server gagal: ' + (e && e.message || e) + '. Teks patungan dibuka.');
-            return shareSplitText(split);
+            toast('Request GAGAL terkirim: ' + (e && e.message || e) + ' Patungan hanya tersimpan di perangkat ini, belum muncul di akun teman.');
+            return null;
           });
         }
+        toast('Teman belum terhubung akun: patungan hanya tersimpan di perangkat ini, tidak muncul di akun teman. Teks patungan dibuka buat dikirim manual.');
         return shareSplitText(split);
       }).then(function () { closeSheet(); });
     });
@@ -1274,7 +1297,7 @@
         '<span><span class="split-person-name">' + esc(p.self ? 'Kamu' : p.name) + '</span>' +
         '<span class="split-person-sub" style="display:block">' + (p.self ? 'Bagianku' : (p.paid ? 'Lunas' : 'Belum bayar')) + '</span></span></div>' +
         '<div style="display:flex;gap:8px;align-items:center"><strong>' + esc(fmtRp(p.share)) + '</strong>' +
-        (p.self ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-split-paid="' + i + '">' + (p.paid ? 'Belum' : 'Lunas') + '</button>') +
+        ((p.self && !split.incoming) ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-split-paid="' + i + '">' + (p.paid ? 'Belum' : 'Lunas') + '</button>') +
         '</div></div>';
     }).join('');
     openSheet(
@@ -1287,7 +1310,7 @@
       '<button type="button" class="split-request" id="split-detail-share">Request ' + esc(fmtRp(splitUnpaid(split))) + '</button>' +
       '<div class="split-secondary">' +
       (!split.sourceTxId && !split.recordedTxId ? '<button type="button" class="split-link-btn" id="split-detail-record">Catat bagianku</button>' : '') +
-      '<button type="button" class="split-link-btn" id="split-detail-delete">Hapus patungan</button>' +
+      (split.incoming ? '' : '<button type="button" class="split-link-btn" id="split-detail-delete">Hapus patungan</button>') +
       '</div></div>'
     );
     $('#split-detail-close').addEventListener('click', closeSheet);
@@ -1295,11 +1318,38 @@
       b.addEventListener('click', function () {
         var p = split.people[parseInt(b.dataset.splitPaid, 10)];
         if (!p) return;
-        p.paid = !p.paid;
+        var next = !p.paid;
+        p.paid = next;
         saveSplits().then(function () { renderAll(); openSplitDetail(id); });
+        if (split.serverId && window.AlfaAuth && window.AlfaAuth.setParticipantPaid) {
+          window.AlfaAuth.setParticipantPaid(split.serverId, p.self ? null : p.userId, next)
+            .then(function () { return loadAll(); }).then(function () { renderAll(); })
+            .catch(function (e) {
+              p.paid = !next;
+              saveSplits().then(function () { renderAll(); openSplitDetail(id); });
+              toast('Status lunas gagal tersinkron: ' + (e && e.message || e));
+            });
+        }
       });
     });
-    $('#split-detail-share').addEventListener('click', function () { shareSplitText(split); });
+    $('#split-detail-share').addEventListener('click', function () {
+      var serverPeople = (split.people || []).filter(function (p) { return !p.self && p.userId; });
+      if (!split.incoming && !split.serverId && serverPeople.length && window.AlfaAuth && window.AlfaAuth.sendSplitRequest) {
+        window.AlfaAuth.sendSplitRequest(split).then(function (res) {
+          split.serverId = res.splitId;
+          return upsertSplit(split);
+        }).then(function () {
+          renderAll(); toast('Request patungan terkirim ke akun teman.');
+        }).catch(function (e) {
+          toast('Request GAGAL terkirim: ' + (e && e.message || e) + ' Belum muncul di akun teman.');
+        });
+        return;
+      }
+      if (!split.serverId && !serverPeople.length) {
+        toast('Teman belum terhubung akun: patungan ini hanya ada di perangkat ini. Teks patungan dibuka buat dikirim manual.');
+      }
+      shareSplitText(split);
+    });
     var rec = $('#split-detail-record');
     if (rec) rec.addEventListener('click', function () {
       rec.disabled = true;
@@ -1310,7 +1360,8 @@
         toast('Gagal mencatat: ' + (e && e.message || e));
       });
     });
-    $('#split-detail-delete').addEventListener('click', function () {
+    var delBtn = $('#split-detail-delete');
+    if (delBtn) delBtn.addEventListener('click', function () {
       if (!confirm('Hapus patungan ini? Transaksi yang sudah tercatat tidak ikut terhapus.')) return;
       state.splits = state.splits.filter(function (s) { return s.id !== id; });
       saveSplits().then(function () { renderAll(); closeSheet(); toast('Patungan dihapus.'); });
@@ -2461,6 +2512,10 @@
       toast('Pulihkan gagal: ' + (e && e.message || e));
     });
   }
+
+  window.addEventListener('alfa-splits-synced', function () {
+    loadAll().then(function () { renderAll(); }).catch(function () {});
+  });
 
   // ekspos untuk QA otomatis
   window.AlfaApp = {

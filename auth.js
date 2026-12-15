@@ -270,7 +270,7 @@
         .select('*, requester:profiles!friendships_requester_id_fkey(id,username,display_name,avatar_url), addressee:profiles!friendships_addressee_id_fkey(id,username,display_name,avatar_url)')
         .or('requester_id.eq.' + uid + ',addressee_id.eq.' + uid),
       client.from('split_participants')
-        .select('*, splits(id,title,total,creator_id,created_at)')
+        .select('*, splits(id,title,total,creator_id,created_at,creator:profiles!splits_creator_id_fkey(id,username,display_name,avatar_url))')
         .eq('user_id', uid)
         .order('created_at', { ascending: false })
     ]).then(function (results) {
@@ -303,7 +303,7 @@
           var incoming = data.friendships.filter(function (f) { return f.status === 'pending' && f.addressee_id === uid; });
           var accepted = data.friendships.filter(function (f) { return f.status === 'accepted'; });
           var friends = accepted.map(function (f) { return f.requester_id === uid ? f.addressee : f.requester; }).filter(Boolean);
-          syncFriendsToDirectory(friends).catch(function () {});
+          syncFriendsToDirectory(friends).catch(function () {}); syncServerSplits(true);
           panel.innerHTML =
             '<div class="small" style="margin-bottom:12px">Masuk sebagai <strong>' + esc(currentUser.email || '') + '</strong></div>' +
             '<div class="field"><label>Foto profil</label><div class="auth-avatar-row"><img id="account-avatar-preview" class="auth-avatar-preview" alt="" src="' + esc(currentProfile && currentProfile.avatar_url || '') + '"><input id="account-avatar" class="input" type="file" accept="image/*"></div></div>' +
@@ -381,7 +381,7 @@
         client.from('friendships').update({ status: 'accepted', updated_at: new Date().toISOString() })
           .eq('id', btn.dataset.acceptFriend).then(function (res) {
             if (res.error) throw res.error;
-            return renderAccountPanel();
+            return syncServerSplits(true).then(function () { return renderAccountPanel(); });
           }).catch(function (err) { status(err && err.message || 'Gagal terima teman.'); });
       });
     });
@@ -412,6 +412,112 @@
       }).catch(function () {
         currentUser = null; currentProfile = null;
         openPortal(true, true);
+      });
+    });
+  }
+
+  var splitSyncAt = 0, splitSyncing = null;
+  // Sinkron patungan server -> daftar patungan lokal (kv splits-v1), supaya
+  // request yang masuk ke akun ini tampil di kartu Patungan dashboard,
+  // bukan hanya tersembunyi di panel Pengaturan. Sekalian perbarui status
+  // lunas patungan yang dibuat akun ini (dibayar dari akun teman).
+  function syncServerSplits(force) {
+    if (!window.AlfaDB) return Promise.resolve(0);
+    if (splitSyncing) return splitSyncing;
+    if (!force && Date.now() - splitSyncAt < 15000) return Promise.resolve(0);
+    splitSyncAt = Date.now();
+    splitSyncing = getClient().then(function (client) {
+      return refreshSession().then(function () {
+        if (!currentUser) return null;
+        var uid = currentUser.id;
+        return Promise.all([
+          client.from('split_participants')
+            .select('*, splits(id,title,total,creator_id,created_at,creator:profiles!splits_creator_id_fkey(id,username,display_name,avatar_url))')
+            .eq('user_id', uid).order('created_at', { ascending: false }),
+          client.from('splits')
+            .select('*, split_participants(user_id,name,share,status,paid_at)')
+            .eq('creator_id', uid).order('created_at', { ascending: false }),
+          client.from('friendships')
+            .select('*, requester:profiles!friendships_requester_id_fkey(id,username,display_name,avatar_url), addressee:profiles!friendships_addressee_id_fkey(id,username,display_name,avatar_url)')
+            .or('requester_id.eq.' + uid + ',addressee_id.eq.' + uid)
+        ]).then(function (results) {
+          results.forEach(function (r) { if (r.error) throw r.error; });
+          var accepted = (results[2].data || []).filter(function (f) { return f.status === 'accepted'; });
+          var friends = accepted.map(function (f) { return f.requester_id === uid ? f.addressee : f.requester; }).filter(Boolean);
+          return syncFriendsToDirectory(friends).catch(function () {}).then(function () {
+            return AlfaDB.kvGet('splits-v1').then(function (existing) {
+              var list = Array.isArray(existing) ? existing.slice() : [];
+              function findLocal(serverId) {
+                return list.findIndex(function (s) { return s.serverId === serverId || s.id === 'srv_' + serverId; });
+              }
+              // Request masuk: tampil sebagai patungan di akun penerima.
+              (results[0].data || []).forEach(function (item) {
+                var s = item.splits || {};
+                if (!s.id) return;
+                var creator = s.creator || {};
+                var creatorName = creator.display_name || creator.username || 'Teman';
+                var merged = {
+                  id: 'srv_' + s.id, serverId: s.id, incoming: true,
+                  title: s.title || 'Patungan', total: Number(s.total) || 0,
+                  date: String(s.created_at || '').slice(0, 10),
+                  createdAt: Date.parse(s.created_at) || Date.now(),
+                  people: [
+                    { id: null, userId: uid, name: 'Kamu', self: true, paid: item.status === 'paid', photo: null, share: Number(item.share) || 0 },
+                    { id: null, userId: s.creator_id, name: creatorName, self: false, paid: true, photo: creator.avatar_url || null, share: Math.max((Number(s.total) || 0) - (Number(item.share) || 0), 0) }
+                  ]
+                };
+                var i = findLocal(s.id);
+                if (i >= 0) { merged.recordedTxId = list[i].recordedTxId || null; list[i] = merged; }
+                else list.unshift(merged);
+              });
+              // Patungan buatan sendiri: status lunas peserta dari server.
+              (results[1].data || []).forEach(function (s) {
+                var parts = s.split_participants || [];
+                var i = findLocal(s.id);
+                if (i >= 0 && !list[i].incoming) {
+                  list[i].serverId = s.id;
+                  (list[i].people || []).forEach(function (p) {
+                    if (p.self || !p.userId) return;
+                    var row = parts.filter(function (r) { return r.user_id === p.userId; })[0];
+                    if (row) p.paid = row.status === 'paid';
+                  });
+                } else if (i < 0) {
+                  var sum = parts.reduce(function (a, r) { return a + (Number(r.share) || 0); }, 0);
+                  list.unshift({
+                    id: 'srv_' + s.id, serverId: s.id, incoming: false,
+                    title: s.title || 'Patungan', total: Number(s.total) || 0,
+                    date: String(s.created_at || '').slice(0, 10),
+                    createdAt: Date.parse(s.created_at) || Date.now(),
+                    people: [{ id: null, userId: uid, name: 'Kamu', self: true, paid: true, photo: null, share: Math.max((Number(s.total) || 0) - sum, 0) }]
+                      .concat(parts.map(function (r) {
+                        return { id: null, userId: r.user_id, name: r.name || 'Teman', self: false, paid: r.status === 'paid', photo: null, share: Number(r.share) || 0 };
+                      }))
+                  });
+                }
+              });
+              list.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+              return AlfaDB.kvSet('splits-v1', list.slice(0, 100)).then(function () {
+                try { window.dispatchEvent(new CustomEvent('alfa-splits-synced')); } catch (e) {}
+                return list.length;
+              });
+            });
+          });
+        });
+      });
+    }).catch(function () { return 0; }).then(function (n) { splitSyncing = null; return n; });
+    return splitSyncing;
+  }
+  function setParticipantPaid(serverId, userId, paid) {
+    return getClient().then(function (client) {
+      return refreshSession().then(function () {
+        if (!currentUser) throw new Error('Masuk dulu.');
+        return client.from('split_participants')
+          .update({ status: paid ? 'paid' : 'pending', paid_at: paid ? new Date().toISOString() : null })
+          .eq('split_id', serverId).eq('user_id', userId || currentUser.id)
+          .then(function (res) {
+            if (res.error) throw res.error;
+            return syncServerSplits(true);
+          });
       });
     });
   }
@@ -669,16 +775,19 @@
           if (res.data && res.data.session) {
             currentUser = res.data.session.user;
             unlockApp();
+            syncServerSplits(true);
           } else {
             openPortal(true, directLogin);
           }
         });
       }).catch(function () { openPortal(true, directLogin); });
     }
+    window.addEventListener('focus', function () { syncServerSplits(false); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) syncServerSplits(false); });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && overlay && !authRequired) closePortal();
     });
   });
 
-  window.AlfaAuth = { open: openPortal, close: closePortal, sendSplitRequest: sendSplitRequest, renderAccountPanel: renderAccountPanel };
+  window.AlfaAuth = { open: openPortal, close: closePortal, sendSplitRequest: sendSplitRequest, renderAccountPanel: renderAccountPanel, syncServerSplits: syncServerSplits, setParticipantPaid: setParticipantPaid };
 })();
