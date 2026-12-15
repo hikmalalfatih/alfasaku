@@ -158,6 +158,7 @@
     if (name === 'budget') renderBudget();
     if (name === 'settings') renderSettings();
     if (name === 'chat' && window.AlfaChat) window.AlfaChat.render();
+    if (name === 'bisnis' && window.AlfaBisnis) window.AlfaBisnis.render();
   }
 
   function bindNav() {

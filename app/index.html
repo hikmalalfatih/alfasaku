@@ -26,7 +26,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="../icons/icon-192.png">
 <link rel="apple-touch-icon" href="../icons/icon-192.png">
 <title>AlfaSaku — Catat uangmu. Gratis selamanya.</title>
-<link rel="stylesheet" href="../styles.css?v=51">
+<link rel="stylesheet" href="../styles.css?v=52">
 <style>/* Gate login: shell app terkunci sampai sesi terverifikasi (auth.js melepas .auth-locked). */
 body.auth-locked{background:#fff}
 body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events:none!important}</style>
@@ -180,6 +180,13 @@ body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events
     </form>
   </section>
 
+  <!-- ============ BISNIS ============ -->
+  <section class="view" id="view-bisnis">
+    <h1>Bisnis</h1>
+    <p class="muted small">Cash flow barang dan uang, stok, dan margin keuntungan.</p>
+    <div id="bisnis-box" style="margin-top:16px"><div class="card"><div class="muted small">Memuat data bisnis…</div></div></div>
+  </section>
+
   <!-- ============ CHAT ============ -->
   <section class="view" id="view-chat">
     <h1>Chat</h1>
@@ -294,6 +301,7 @@ body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events
   <button data-view="dashboard"><span class="ico">🏠</span>Beranda</button>
   <button data-view="tx"><span class="ico">🧾</span>Transaksi</button>
   <button data-view="budget"><span class="ico">🎯</span>Anggaran</button>
+  <button data-view="bisnis"><span class="ico">📦</span>Bisnis</button>
   <button data-view="chat"><span class="ico">💬</span>Chat<span class="chat-nav-badge" id="chat-badge" hidden></span></button>
   <button data-view="settings"><span class="ico">⚙️</span>Pengaturan</button>
 </nav>
@@ -309,6 +317,7 @@ body.auth-locked>*:not(.auth-overlay){visibility:hidden!important;pointer-events
 <script src="../prices.js?v=62"></script>
 <script src="../auth.js?v=66"></script>
 <script src="../chat.js?v=1"></script>
-<script src="../app.js?v=64"></script>
+<script src="../bisnis.js?v=1"></script>
+<script src="../app.js?v=65"></script>
 </body>
 </html>

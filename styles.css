@@ -851,3 +851,12 @@ html,body{overflow-x:hidden}.landing-wrap{max-width:100%;overflow:hidden}.landin
 .chat-msg-time{display:block;font-size:11px;opacity:.65;margin-top:4px;text-align:right}
 .chat-compose{display:flex;gap:8px;align-items:flex-end}
 .chat-compose textarea{flex:1;min-width:0;resize:none;font-size:16px}
+
+/* Fitur Bisnis */
+.biz-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #eee}
+.biz-row:last-child{border-bottom:0}
+.biz-row-main{min-width:0}
+.biz-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto;flex-wrap:wrap;justify-content:flex-end}
+.biz-warn{display:inline-block;background:#d70015;color:#fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:800;vertical-align:2px}
+#view-bisnis .seg button{flex:1}
+@media(max-width:640px){.biz-row{align-items:flex-start}.biz-actions{flex-direction:column;align-items:flex-end}}
